@@ -1,0 +1,122 @@
+"""Delivery Risk Checker (owner: Aditi).
+
+Compares expected arrival ranges with the schedule's need-by dates and ranks late items.
+This first version uses plain date math (no AI model, no cost).
+Run: python -m agents.delivery_risk.agent path/to/input.json
+
+CSV formats:
+  schedule: item_id,need_by_date
+  orders:   po_id,item_id,vendor_id,order_date,lead_time_weeks_min,lead_time_weeks_max
+Dates are YYYY-MM-DD.
+"""
+
+import csv
+import sys
+import time
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from shared.documents import load
+from shared.proof import verify
+from shared.schemas import AgentOutput, Evidence, Finding, build_output
+
+Risk = Literal["high", "medium", "low", "unknown"]
+
+
+class Input(BaseModel):
+    project_id: str = "alpha"
+    schedule_path: str
+    orders_path: str
+
+
+class RiskItem(BaseModel):
+    item_id: str
+    po_id: str
+    vendor_id: str
+    need_by: date | None
+    arrival_earliest: date | None
+    arrival_latest: date | None
+    days_late: int | None  # latest arrival minus need-by date; positive means late
+    risk: Risk
+    action: str
+
+
+class Result(BaseModel):
+    items: list[RiskItem]  # highest risk first
+
+
+ACTIONS = {
+    "high": "Expedite with the vendor or find an alternative product",
+    "medium": "Confirm the delivery date with the vendor and prepare a fallback",
+    "low": "Monitor",
+    "unknown": "Ask the vendor for a lead time",
+}
+
+# TODO (Aditi): use the bid leveler's chosen vendor, lead-time ranges from cited reports, test cases.
+
+
+def _date(value: str | None) -> date | None:
+    return date.fromisoformat(value.strip()) if value and value.strip() else None
+
+
+def _weeks(value: str | None) -> float | None:
+    return float(value) if value and value.strip() else None
+
+
+def run(inp: Input) -> AgentOutput[Result]:
+    started = time.perf_counter()
+    schedule_doc, orders_doc = load(inp.schedule_path, "SCHEDULE"), load(inp.orders_path, "ORDERS")
+    schedule = {}  # item_id -> (need_by, line number)
+    reader = csv.DictReader(schedule_doc.pages)
+    for row in reader:
+        schedule[row["item_id"]] = (_date(row["need_by_date"]), reader.line_num)
+
+    items, findings = [], []
+    reader = csv.DictReader(orders_doc.pages)
+    for row in reader:
+        line = reader.line_num
+        need_by, schedule_line = schedule.get(row["item_id"], (None, None))
+        ordered = _date(row["order_date"])
+        low, high = _weeks(row["lead_time_weeks_min"]), _weeks(row["lead_time_weeks_max"])
+        earliest = ordered + timedelta(weeks=low) if ordered and low is not None else None
+        latest = ordered + timedelta(weeks=high) if ordered and high is not None else None
+
+        if need_by is None or earliest is None or latest is None:
+            risk, days_late = "unknown", None
+        else:
+            days_late = (latest - need_by).days
+            risk = "high" if earliest > need_by else "medium" if latest > need_by else "low"
+
+        items.append(RiskItem(
+            item_id=row["item_id"], po_id=row["po_id"], vendor_id=row["vendor_id"], need_by=need_by,
+            arrival_earliest=earliest, arrival_latest=latest, days_late=days_late, risk=risk,
+            action=ACTIONS[risk],
+        ))
+        evidence = [Evidence(doc_id="ORDERS", file=orders_doc.path.name, page=line, quote=orders_doc.pages[line - 1])]
+        if schedule_line:
+            evidence.append(Evidence(doc_id="SCHEDULE", file=schedule_doc.path.name, page=schedule_line,
+                                     quote=schedule_doc.pages[schedule_line - 1]))
+        findings.append(Finding(
+            finding_id=f"F-{len(findings) + 1}",
+            topic=f"delivery_{row['item_id']}",
+            status={"high": "deviates", "medium": "deviates", "low": "complies", "unknown": "missing"}[risk],
+            expected=f"on site by {need_by}" if need_by else None,
+            found=f"arrives {earliest} to {latest}" if earliest else None,
+            explanation=f"Risk {risk}: {ACTIONS[risk]}",
+            confidence=1.0 if risk != "unknown" else 0.5,
+            needs_human=risk == "high",
+            evidence=evidence,
+        ))
+
+    order = {"high": 0, "unknown": 1, "medium": 2, "low": 3}
+    items.sort(key=lambda i: (order[i.risk], -(i.days_late or 0)))
+    findings = verify(findings, {"SCHEDULE": schedule_doc, "ORDERS": orders_doc})
+    return build_output("delivery_risk", inp.project_id, "ALL", findings, Result(items=items), started)
+
+
+if __name__ == "__main__":
+    output = run(Input.model_validate_json(Path(sys.argv[1]).read_text()))
+    print(output.model_dump_json(indent=2))
