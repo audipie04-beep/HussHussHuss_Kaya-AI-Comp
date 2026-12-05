@@ -25,10 +25,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Give the code access to Claude, using one of these:
-
-- **Sign in (no key needed):** install the `ant` tool (macOS: `brew install anthropics/tap/ant`), then run `ant auth login`.
-- **API key:** create one at https://platform.claude.com/settings/keys and put it in `.env` as `ANTHROPIC_API_KEY=...`. Never commit `.env`.
+Get a free Gemini API key at https://aistudio.google.com/apikey and put it in `.env` as `GEMINI_API_KEY=...`. Each person uses their own key. Never commit `.env` or paste the key in the repo.
 
 ## Run an agent
 
@@ -67,7 +64,7 @@ Delivery risk CSV columns:
 ```
 shared/
   schemas.py     shared JSON format (Evidence, Finding, AgentOutput) + build_output()
-  llm.py         ask(): one Claude call returning a validated object, with cost and time
+  llm.py         ask(): one Gemini call returning a validated object, with cost and time
   documents.py   load(): reads PDF, CSV and text files as numbered pages
   proof.py       verify(): checks every quote exists in its document, flags the rest for a person
 agents/
@@ -97,7 +94,7 @@ Only public documents or files we write ourselves; no confidential client data. 
 
 ## Model and cost
 
-Default model: `claude-opus-5-5` ($4 input / $20 output per million tokens), set in `.env` as `KAYA_MODEL`. Every output reports `model`, `cost_usd` and `time_seconds`.
+Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. If you hit free-tier rate limits, switch to `gemini-3.8-flash` (also free). Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
 
 ## Git workflow
 
