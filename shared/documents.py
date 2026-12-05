@@ -27,8 +27,10 @@ def load(path: str | Path, doc_id: str | None = None) -> Document:
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".pdf":
+        # Expand ligatures (one "ﬁ" character becomes "fi") so quotes copied by the model still match.
+        flags = pymupdf.TEXTFLAGS_TEXT & ~pymupdf.TEXT_PRESERVE_LIGATURES
         with pymupdf.open(path) as pdf:
-            pages = [page.get_text() for page in pdf]
+            pages = [page.get_text(flags=flags) for page in pdf]
     elif suffix == ".csv":
         pages = path.read_text(encoding="utf-8").splitlines()
     else:

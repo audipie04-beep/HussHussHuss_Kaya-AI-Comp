@@ -1,6 +1,7 @@
 """One function to call Gemini and get back a validated Pydantic object, with cost and time."""
 
 import os
+import threading
 import time
 from dataclasses import dataclass
 from typing import Generic, TypeVar
@@ -29,6 +30,7 @@ _ALLOWED = {"$id", "$defs", "$ref", "$anchor", "type", "format", "title", "descr
 
 T = TypeVar("T", bound=BaseModel)
 _client: genai.Client | None = None
+_client_lock = threading.Lock()
 
 
 @dataclass
@@ -56,12 +58,25 @@ def _clean(schema):
     return cleaned
 
 
+def _get_client() -> genai.Client:
+    """One shared client, created once even when several threads call ask() at the same time."""
+    global _client
+    with _client_lock:
+        if _client is None:
+            # Reads GEMINI_API_KEY from the environment / .env. Gives up on a request after 150 s
+            # (a free-tier request can hang forever), and retries timeouts, rate limits (429) and
+            # server errors, waiting about 5, 10, 20, 40 and 60 s: long enough to get past the free
+            # tier's per-minute limit (Flash allows 5 requests a minute).
+            _client = genai.Client(http_options=types.HttpOptions(
+                timeout=150_000,  # milliseconds
+                retry_options=types.HttpRetryOptions(attempts=6, initial_delay=5, max_delay=60)))
+        return _client
+
+
 def ask(system: str, prompt: str, schema: type[T]) -> LLMResult[T]:
     """Send one prompt and return the reply parsed into `schema`."""
-    global _client
-    _client = _client or genai.Client()  # reads GEMINI_API_KEY from the environment / .env
     start = time.perf_counter()
-    response = _client.models.generate_content(
+    response = _get_client().models.generate_content(
         model=MODEL,
         contents=prompt,
         config=types.GenerateContentConfig(
