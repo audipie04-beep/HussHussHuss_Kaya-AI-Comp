@@ -1,0 +1,588 @@
+"""Offline unit and integration tests for Spec Compliance Checker.
+
+Uses real PDFs generated via PyMuPDF and mocked LLM replies so every guardrail,
+gap-list builder, visual proof highlighter, and accuracy scorecard can be tested
+deterministically without spending API credits.
+
+Run: .venv/bin/python -m unittest discover -s agents/spec_compliance/tests -v
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pymupdf
+
+from agents.spec_compliance.agent import (
+    Contradiction,
+    Input,
+    RepairReply,
+    Reply,
+    SpecRequirement,
+    SpecRequirementList,
+    build_gaps,
+    compute_verdict,
+    format_doc_for_prompt,
+    post_process_findings,
+    run,
+    verify_contradictions,
+)
+from agents.spec_compliance.eval import EvalCase, score_output, summarize_scores
+from shared.documents import load
+from shared.llm import LLMResult
+from shared.schemas import Evidence, Finding
+
+
+def _make_pdf(path: Path, pages: list[str]) -> Path:
+    doc = pymupdf.open()
+    for text in pages:
+        page = doc.new_page()
+        page.insert_text((50, 72), text, fontsize=11)
+    doc.save(str(path))
+    doc.close()
+    return path
+
+
+SPEC_PAGES = [
+    (
+        "SECTION 26 23 00 - LOW-VOLTAGE SWITCHGEAR (SWGR-480V-01)\n"
+        "1.1 SYSTEM VOLTAGE: 480Y/277V, 3-phase, 4-wire, 60 Hz.\n"
+        "1.2 MAIN BUS RATING: 2000A continuous, silver-plated copper bus bars.\n"
+        "1.3 SHORT-CIRCUIT RATING: Minimum 65 kA RMS symmetrical at 480V.\n"
+        "1.4 STANDARDS: Listed to UL 1558 and ANSI C37.20.1.\n"
+    ),
+    (
+        "1.5 ENCLOSURE: NEMA 1 indoor ventilated steel enclosure.\n"
+        "1.6 ARC-FLASH: Energy-reducing maintenance switch (ERMS) required on main breaker.\n"
+        "1.7 WARRANTY: Manufacturer shall provide a minimum 5-year parts and labor warranty.\n"
+        "1.8 SEISMIC: Certified to IBC Seismic Design Category D.\n"
+    ),
+]
+
+VENDOR_A_FAILING_PAGES = [
+    (
+        "VENDOR A - POWERGUARD 480V SWITCHGEAR SUBMITTAL\n"
+        "Rated Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz.\n"
+        "Main Bus: 2000A continuous, tin-plated aluminum bus bars.\n"
+        "Short-Circuit Interrupting Rating: 65,000 A RMS symmetrical at 480V.\n"
+        "Certifications: UL 1558 and ANSI C37.20.1 listed.\n"
+    ),
+    (
+        "Enclosure Type: NEMA 1 indoor enclosure.\n"
+        "Arc-Flash Maintenance Switch: Optional, consult factory for pricing.\n"
+        "Standard Warranty: 3-year limited manufacturer warranty.\n"
+    ),
+]
+
+
+class SpecComplianceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.spec_pdf = _make_pdf(self.root / "SPEC-01.pdf", SPEC_PAGES)
+        self.vendor_a_pdf = _make_pdf(self.root / "DS-VA-01.pdf", VENDOR_A_FAILING_PAGES)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_guardrails_missing_forces_null_and_unverified_flags_human(self) -> None:
+        spec_doc = load(self.spec_pdf)
+        vendor_doc = load(self.vendor_a_pdf)
+
+        findings = [
+            # Missing finding where model wrongly guessed a value -> must be forced to None.
+            Finding(
+                finding_id="F-001",
+                topic="seismic",
+                status="missing",
+                expected="IBC Seismic Design Category D",
+                found="Probably Category D",
+                explanation="Seismic rating not mentioned in datasheet.",
+                confidence=0.88,
+                needs_human=False,
+                evidence=[
+                    Evidence(
+                        doc_id="SPEC-01",
+                        file="SPEC-01.pdf",
+                        page=2,
+                        quote="Certified to IBC Seismic Design Category D.",
+                    )
+                ],
+            ),
+            # Complies finding with a fabricated supplier quote -> must be flagged for human.
+            Finding(
+                finding_id="F-002",
+                topic="warranty",
+                status="complies",
+                expected="5-year warranty",
+                found="5-year warranty",
+                explanation="Vendor provides 5-year warranty.",
+                confidence=0.95,
+                needs_human=False,
+                evidence=[
+                    Evidence(
+                        doc_id="SPEC-01",
+                        file="SPEC-01.pdf",
+                        page=2,
+                        quote="minimum 5-year parts and labor warranty.",
+                    ),
+                    Evidence(
+                        doc_id="DS-VA-01",
+                        file="DS-VA-01.pdf",
+                        page=2,
+                        quote="5-year gold plated platinum warranty included.",
+                    ),
+                ],
+            ),
+            # Complies finding missing supplier-side quote altogether -> must be flagged for human.
+            Finding(
+                finding_id="F-003",
+                topic="enclosure",
+                status="complies",
+                expected="NEMA 1",
+                found="NEMA 1",
+                explanation="Matches NEMA 1.",
+                confidence=0.92,
+                needs_human=False,
+                evidence=[
+                    Evidence(
+                        doc_id="SPEC-01",
+                        file="SPEC-01.pdf",
+                        page=2,
+                        quote="NEMA 1 indoor ventilated steel enclosure.",
+                    )
+                ],
+            ),
+        ]
+
+        processed = post_process_findings(findings, spec_doc, [vendor_doc])
+
+        self.assertIsNone(processed[0].found)
+        self.assertTrue(processed[0].evidence[0].verified)
+
+        self.assertFalse(processed[1].evidence[1].verified)
+        self.assertTrue(processed[1].needs_human)
+        self.assertLessEqual(processed[1].confidence, 0.3)
+
+        self.assertTrue(processed[2].needs_human)
+        self.assertLessEqual(processed[2].confidence, 0.3)
+        self.assertIn("missing verified supplier quote", processed[2].explanation)
+
+    def test_full_two_pass_run_with_gaps_visual_proof_and_scorecard(self) -> None:
+        mock_reqs = SpecRequirementList(
+            requirements=[
+                SpecRequirement(
+                    req_id="R-001",
+                    topic="short_circuit_rating",
+                    expected="65 kA RMS symmetrical at 480V",
+                    spec_page=1,
+                    spec_quote="Minimum 65 kA RMS symmetrical at 480V.",
+                ),
+                SpecRequirement(
+                    req_id="R-002",
+                    topic="warranty",
+                    expected="5-year parts and labor warranty",
+                    spec_page=2,
+                    spec_quote="minimum 5-year parts and labor warranty.",
+                ),
+                SpecRequirement(
+                    req_id="R-003",
+                    topic="arc_flash_switch",
+                    expected="Energy-reducing maintenance switch (ERMS) required",
+                    spec_page=2,
+                    spec_quote="Energy-reducing maintenance switch (ERMS) required on main breaker.",
+                ),
+                SpecRequirement(
+                    req_id="R-004",
+                    topic="seismic",
+                    expected="IBC Seismic Design Category D",
+                    spec_page=2,
+                    spec_quote="Certified to IBC Seismic Design Category D.",
+                ),
+            ]
+        )
+        mock_reply = Reply(
+            findings=[
+                Finding(
+                    finding_id="F-001",
+                    topic="short_circuit_rating",
+                    status="complies",
+                    expected="65 kA RMS symmetrical at 480V",
+                    found="65,000 A RMS symmetrical at 480V",
+                    explanation="65,000 A equals 65 kA, meeting the spec requirement.",
+                    confidence=0.97,
+                    needs_human=False,
+                    evidence=[
+                        Evidence(
+                            doc_id="SPEC-01",
+                            file="SPEC-01.pdf",
+                            page=1,
+                            quote="Minimum 65 kA RMS symmetrical at 480V.",
+                        ),
+                        Evidence(
+                            doc_id="DS-VA-01",
+                            file="DS-VA-01.pdf",
+                            page=1,
+                            quote="65,000 A RMS symmetrical at 480V.",
+                        ),
+                    ],
+                ),
+                Finding(
+                    finding_id="F-002",
+                    topic="warranty",
+                    status="deviates",
+                    expected="5 years",
+                    found="3 years",
+                    explanation="Spec requires 5-year warranty; Vendor A offers 3-year limited warranty.",
+                    confidence=0.96,
+                    needs_human=False,
+                    evidence=[
+                        Evidence(
+                            doc_id="SPEC-01",
+                            file="SPEC-01.pdf",
+                            page=2,
+                            quote="minimum 5-year parts and labor warranty.",
+                        ),
+                        Evidence(
+                            doc_id="DS-VA-01",
+                            file="DS-VA-01.pdf",
+                            page=2,
+                            quote="3-year limited manufacturer warranty.",
+                        ),
+                    ],
+                ),
+                Finding(
+                    finding_id="F-003",
+                    topic="arc_flash_switch",
+                    status="unclear",
+                    expected="ERMS required on main breaker",
+                    found="Optional, consult factory",
+                    explanation="Vendor lists ERMS as optional rather than included.",
+                    confidence=0.55,
+                    needs_human=True,
+                    evidence=[
+                        Evidence(
+                            doc_id="SPEC-01",
+                            file="SPEC-01.pdf",
+                            page=2,
+                            quote="Energy-reducing maintenance switch (ERMS) required on main breaker.",
+                        ),
+                        Evidence(
+                            doc_id="DS-VA-01",
+                            file="DS-VA-01.pdf",
+                            page=2,
+                            quote="Optional, consult factory for pricing.",
+                        ),
+                    ],
+                ),
+                Finding(
+                    finding_id="F-004",
+                    topic="seismic",
+                    status="missing",
+                    expected="IBC Seismic Design Category D",
+                    found=None,
+                    explanation="Vendor datasheet does not state any seismic certification.",
+                    confidence=0.91,
+                    needs_human=False,
+                    evidence=[
+                        Evidence(
+                            doc_id="SPEC-01",
+                            file="SPEC-01.pdf",
+                            page=2,
+                            quote="Certified to IBC Seismic Design Category D.",
+                        )
+                    ],
+                ),
+            ]
+        )
+
+        side_effects = [
+            LLMResult(parsed=mock_reqs, model="mock-model", cost_usd=0.01, seconds=0.4),
+            LLMResult(parsed=mock_reply, model="mock-model", cost_usd=0.02, seconds=0.6),
+        ]
+
+        highlight_dir = self.root / "proofs"
+        inp = Input(
+            project_id="alpha",
+            item_id="SWGR-480V-01",
+            vendor_id="V-A",
+            spec_path=str(self.spec_pdf),
+            product_paths=[str(self.vendor_a_pdf)],
+            two_pass=True,
+            highlight_dir=str(highlight_dir),
+        )
+
+        with patch("agents.spec_compliance.agent.ask_structured", side_effect=side_effects):
+            output = run(inp)
+
+        self.assertEqual(output.agent, "spec_compliance")
+        self.assertEqual(output.result.verdict, "fails")
+        self.assertEqual(output.result.complies, 1)
+        self.assertEqual(output.result.deviates, 1)
+        self.assertEqual(output.result.unclear, 1)
+        self.assertEqual(output.result.missing, 1)
+        self.assertTrue(output.needs_human)
+        self.assertAlmostEqual(output.cost_usd, 0.03, places=4)
+
+        # Gaps list for Expert 5: seismic (blocking) comes before arc_flash_switch (important).
+        self.assertEqual(len(output.result.gaps), 2)
+        self.assertEqual(output.result.gaps[0].topic, "seismic")
+        self.assertEqual(output.result.gaps[0].priority, "blocking")
+        self.assertEqual(output.result.gaps[1].topic, "arc_flash_switch")
+        self.assertEqual(output.result.gaps[1].priority, "important")
+
+        # Visual proof PNGs + HTML report rendered.
+        self.assertGreaterEqual(len(output.result.visual_proofs), 4)
+        self.assertTrue((highlight_dir / "report.html").exists())
+        for ref in output.result.visual_proofs:
+            self.assertTrue(Path(ref.image_path).exists())
+
+        # Scorecard evaluator check.
+        case = EvalCase(
+            case_id="TC-001",
+            input=inp,
+            expected_verdict="fails",
+            expected_topics={
+                "short_circuit_rating": "complies",
+                "warranty": "deviates",
+                "arc_flash_switch": "unclear",
+                "seismic": "missing",
+            },
+        )
+        score = score_output(output, case)
+        card = summarize_scores([score])
+        self.assertEqual(card.verdict_accuracy, 1.0)
+        self.assertEqual(card.topic_accuracy, 1.0)
+        self.assertEqual(card.total_unverified_quotes, 0)
+        self.assertIn("1/1 (100%)", card.to_markdown())
+
+    def test_compute_verdict_passes_and_needs_review(self) -> None:
+        passing = [
+            Finding(
+                finding_id="F-001",
+                topic="voltage",
+                status="complies",
+                expected="480V",
+                found="480V",
+                explanation="Matches.",
+                confidence=0.95,
+                needs_human=False,
+                evidence=[],
+            )
+        ]
+        _, verdict, _ = compute_verdict(passing)
+        self.assertEqual(verdict, "passes")
+
+        gaps = build_gaps(passing, "V-B", "SPEC-01")
+        self.assertEqual(gaps, [])
+
+        _, empty_verdict, _ = compute_verdict([])
+        self.assertEqual(empty_verdict, "needs_review")
+
+    def test_large_real_catalog_page_filter_and_tables(self) -> None:
+        siemens_path = Path("data/datasheets/real/siemens_wl.pdf")
+        if not siemens_path.exists():
+            self.skipTest("Real Siemens PDF not present")
+        doc = load(siemens_path)
+        self.assertGreater(len(doc.pages), 20)
+        formatted = format_doc_for_prompt(doc, "480V 2000A copper bus UL 1558 ANSI C37.20.1 NEMA 1 65 kA", max_pages=10)
+        self.assertEqual(formatted.count("<page number="), 10)
+        self.assertIn('total_pages="46"', formatted)
+
+        from agents.spec_compliance.pdf_tables import extract_page_tables
+
+        tables = extract_page_tables(siemens_path, [12])
+        self.assertIn(12, tables)
+        joined = "\n".join(tables[12])
+        self.assertIn("Frame Size II", joined)
+        self.assertIn("2000", joined)
+        self.assertIn("| --- |", joined)
+
+    def test_quote_self_repair_recovers_paraphrased_quote(self) -> None:
+        # Initial single-pass reply has a paraphrased supplier quote that fails verification.
+        bad_reply = Reply(
+            findings=[
+                Finding(
+                    finding_id="F-001",
+                    topic="warranty",
+                    status="deviates",
+                    expected="5 years",
+                    found="3 years",
+                    explanation="Vendor only gives 3 years.",
+                    confidence=0.95,
+                    needs_human=False,
+                    evidence=[
+                        Evidence(
+                            doc_id="SPEC-01",
+                            file="SPEC-01.pdf",
+                            page=2,
+                            quote="minimum 5-year parts and labor warranty.",
+                        ),
+                        Evidence(
+                            doc_id="DS-VA-01",
+                            file="DS-VA-01.pdf",
+                            page=2,
+                            quote="Vendor gives a three yr standard warranty.",  # paraphrased!
+                        ),
+                    ],
+                )
+            ]
+        )
+        repaired_reply = RepairReply(
+            findings=[
+                Finding(
+                    finding_id="F-001",
+                    topic="warranty",
+                    status="deviates",
+                    expected="5 years",
+                    found="3 years",
+                    explanation="Spec requires 5 years; vendor offers 3-year limited warranty.",
+                    confidence=0.96,
+                    needs_human=False,
+                    evidence=[
+                        Evidence(
+                            doc_id="SPEC-01",
+                            file="SPEC-01.pdf",
+                            page=2,
+                            quote="minimum 5-year parts and labor warranty.",
+                        ),
+                        Evidence(
+                            doc_id="DS-VA-01",
+                            file="DS-VA-01.pdf",
+                            page=2,
+                            quote="3-year limited manufacturer warranty.",  # exact verbatim!
+                        ),
+                    ],
+                )
+            ]
+        )
+
+        inp = Input(
+            project_id="alpha",
+            item_id="SWGR-480V-01",
+            vendor_id="V-A",
+            spec_path=str(self.spec_pdf),
+            product_paths=[str(self.vendor_a_pdf)],
+            two_pass=False,
+            enable_self_repair=True,
+        )
+        side_effects = [
+            LLMResult(parsed=bad_reply, model="mock-model", cost_usd=0.01, seconds=0.3),
+            LLMResult(parsed=repaired_reply, model="mock-model", cost_usd=0.005, seconds=0.2),
+        ]
+        with patch("agents.spec_compliance.agent.ask_structured", side_effect=side_effects):
+            output = run(inp)
+
+        self.assertEqual(output.result.repairs_attempted, 1)
+        self.assertEqual(output.result.repairs_succeeded, 1)
+        self.assertTrue(all(ev.verified for ev in output.findings[0].evidence))
+        self.assertFalse(output.findings[0].needs_human)
+        self.assertAlmostEqual(output.cost_usd, 0.015, places=4)
+
+    def test_supplier_internal_contradiction_detected_and_escalated(self) -> None:
+        brochure_pdf = _make_pdf(
+            self.root / "DS-BROCHURE.pdf",
+            ["VENDOR A MARKETING BROCHURE\nIncludes 5-year comprehensive warranty on all switchgear.\n"],
+        )
+        highlight_dir = self.root / "contradiction_proofs"
+
+        reply_with_contradiction = Reply(
+            findings=[
+                Finding(
+                    finding_id="F-001",
+                    topic="warranty",
+                    status="complies",
+                    expected="5-year warranty",
+                    found="5-year warranty",
+                    explanation="Brochure claims 5-year warranty.",
+                    confidence=0.9,
+                    needs_human=False,
+                    evidence=[
+                        Evidence(
+                            doc_id="SPEC-01",
+                            file="SPEC-01.pdf",
+                            page=2,
+                            quote="minimum 5-year parts and labor warranty.",
+                        ),
+                        Evidence(
+                            doc_id="DS-BROCHURE",
+                            file="DS-BROCHURE.pdf",
+                            page=1,
+                            quote="Includes 5-year comprehensive warranty on all switchgear.",
+                        ),
+                    ],
+                )
+            ],
+            contradictions=[
+                Contradiction(
+                    topic="warranty",
+                    claim_a="5-year comprehensive warranty",
+                    claim_b="3-year limited manufacturer warranty",
+                    explanation="Marketing brochure claims 5-year warranty while submittal states 3-year limited warranty.",
+                    evidence_a=Evidence(
+                        doc_id="DS-BROCHURE",
+                        file="DS-BROCHURE.pdf",
+                        page=1,
+                        quote="Includes 5-year comprehensive warranty on all switchgear.",
+                    ),
+                    evidence_b=Evidence(
+                        doc_id="DS-VA-01",
+                        file="DS-VA-01.pdf",
+                        page=2,
+                        quote="3-year limited manufacturer warranty.",
+                    ),
+                ),
+                # Hallucinated contradiction must be rejected by verify_contradictions.
+                Contradiction(
+                    topic="voltage",
+                    claim_a="480V",
+                    claim_b="9999V",
+                    explanation="Fake contradiction.",
+                    evidence_a=Evidence(
+                        doc_id="DS-VA-01",
+                        file="DS-VA-01.pdf",
+                        page=1,
+                        quote="480Y/277V, 3-phase, 4-wire, 60 Hz.",
+                    ),
+                    evidence_b=Evidence(
+                        doc_id="DS-VA-01",
+                        file="DS-VA-01.pdf",
+                        page=1,
+                        quote="Totally fabricated 9999V claim.",
+                    ),
+                ),
+            ],
+        )
+
+        inp = Input(
+            project_id="alpha",
+            item_id="SWGR-480V-01",
+            vendor_id="V-A",
+            spec_path=str(self.spec_pdf),
+            product_paths=[str(brochure_pdf), str(self.vendor_a_pdf)],
+            two_pass=False,
+            enable_self_repair=True,
+            highlight_dir=str(highlight_dir),
+        )
+        with patch(
+            "agents.spec_compliance.agent.ask_structured",
+            return_value=LLMResult(parsed=reply_with_contradiction, model="mock-model", cost_usd=0.01, seconds=0.3),
+        ):
+            output = run(inp)
+
+        # Only the 1 verified contradiction survives; hallucinated one is dropped.
+        self.assertEqual(len(output.result.contradictions), 1)
+        self.assertTrue(output.result.contradictions[0].verified)
+        # Matching warranty finding is escalated to unclear + needs_human + needs_review verdict.
+        self.assertEqual(output.findings[0].status, "unclear")
+        self.assertTrue(output.findings[0].needs_human)
+        self.assertLessEqual(output.findings[0].confidence, 0.5)
+        self.assertEqual(output.result.verdict, "needs_review")
+        self.assertIn("SUPPLIER CONTRADICTION", (highlight_dir / "report.html").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

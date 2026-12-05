@@ -1,0 +1,72 @@
+[
+  {
+    "case_id": "SWGR-VA-FAIL",
+    "description": "Vendor A fails on aluminum bus and 3-year warranty, complies on 65,000 A unit conversion, unclear on optional ERMS, missing seismic.",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "V-A",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": ["data/datasheets/vendor_a.pdf"],
+      "two_pass": true
+    },
+    "expected_verdict": "fails",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "main_bus_ampacity": "complies",
+      "main_bus_material": "deviates",
+      "short_circuit_rating": "complies",
+      "standards": "complies",
+      "enclosure": "complies",
+      "arc_flash": "unclear",
+      "seismic": "missing",
+      "warranty": "deviates"
+    }
+  },
+  {
+    "case_id": "SWGR-VB-PASS",
+    "description": "Vendor B passes all requirements including unit conversions (0.48 kV, 65,000 A, 60 months warranty).",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "V-B",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": ["data/datasheets/vendor_b.pdf"],
+      "two_pass": true
+    },
+    "expected_verdict": "passes",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "main_bus_ampacity": "complies",
+      "main_bus_material": "complies",
+      "short_circuit_rating": "complies",
+      "standards": "complies",
+      "enclosure": "complies",
+      "arc_flash": "complies",
+      "metering": "complies",
+      "seismic": "complies",
+      "warranty": "complies"
+    }
+  },
+  {
+    "case_id": "SWGR-VC-REVIEW",
+    "description": "Vendor C has zero deviations but omits warranty (missing) and lists Modbus TCP/IP as optional (unclear).",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "V-C",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": ["data/datasheets/vendor_c.pdf"],
+      "two_pass": true
+    },
+    "expected_verdict": "needs_review",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "main_bus_material": "complies",
+      "short_circuit_rating": "complies",
+      "metering": "unclear",
+      "seismic": "complies",
+      "warranty": "missing"
+    }
+  }
+]

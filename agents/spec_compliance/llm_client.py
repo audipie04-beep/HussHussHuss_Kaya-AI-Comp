@@ -1,0 +1,168 @@
+"""LLM client adapter for Spec Compliance Checker.
+
+Uses shared.llm.ask (Claude) by default so the whole team stays compatible.
+Automatically routes to Groq (GROQ_API_KEY) or Gemini (GEMINI_API_KEY) if set
+without ANTHROPIC_API_KEY, or when KAYA_PROVIDER is explicitly set.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import TypeVar
+
+import httpx
+from pydantic import BaseModel
+
+from shared.llm import LLMResult, ask as shared_ask
+
+T = TypeVar("T", bound=BaseModel)
+
+# Approximate USD per million tokens (input, output).
+GEMINI_PRICES: dict[str, tuple[float, float]] = {
+    "gemini-2.5-flash": (0.15, 0.60),
+    "gemini-2.5-pro": (1.25, 10.00),
+    "gemini-2.0-flash": (0.10, 0.40),
+}
+
+GROQ_PRICES: dict[str, tuple[float, float]] = {
+    "openai/gpt-oss-120b": (0.15, 0.75),
+    "openai/gpt-oss-20b": (0.10, 0.50),
+    "qwen/qwen3.8-27b": (0.20, 0.60),
+}
+
+
+def _select_provider() -> str:
+    explicit = os.getenv("KAYA_PROVIDER", "").strip().lower()
+    if explicit:
+        return explicit
+    if os.getenv("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    if os.getenv("GROQ_API_KEY"):
+        return "groq"
+    if os.getenv("GEMINI_API_KEY"):
+        return "gemini"
+    return "anthropic"
+
+
+def _ask_gemini(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLMResult[T]:
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError as exc:
+        raise RuntimeError(
+            "GEMINI_API_KEY is set, but `google-genai` is not installed. "
+            "Run: pip install google-genai"
+        ) from exc
+
+    model = os.getenv("KAYA_GEMINI_MODEL", "gemini-2.5-flash")
+    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    start = time.perf_counter()
+    response = client.models.generate_content(
+        model=model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=system,
+            response_mime_type="application/json",
+            response_schema=schema,
+            max_output_tokens=max_tokens,
+            temperature=0.0,
+        ),
+    )
+    elapsed = time.perf_counter() - start
+    if not response.text:
+        raise RuntimeError("Gemini returned an empty response")
+    parsed = schema.model_validate_json(response.text)
+
+    usage = getattr(response, "usage_metadata", None)
+    in_tokens = getattr(usage, "prompt_token_count", 0) or 0
+    out_tokens = getattr(usage, "candidates_token_count", 0) or 0
+    price_in, price_out = GEMINI_PRICES.get(model, (0.0, 0.0))
+    cost = (in_tokens * price_in + out_tokens * price_out) / 1_000_000
+    return LLMResult(parsed=parsed, model=model, cost_usd=cost, seconds=elapsed)
+
+
+def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLMResult[T]:
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is not set")
+
+    model = os.getenv("KAYA_GROQ_MODEL", "openai/gpt-oss-120b")
+    json_schema = json.dumps(schema.model_json_schema(), separators=(",", ":"))
+    system_with_schema = (
+        f"{system}\n\n"
+        "You MUST return ONLY a single valid JSON object matching this exact JSON Schema "
+        "(no markdown fences, no commentary):\n"
+        f"{json_schema}"
+    )
+
+    payload: dict = {
+        "model": model,
+        "temperature": 0.0,
+        "max_tokens": min(max_tokens, 4500),
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": system_with_schema},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    if "gpt-oss" in model:
+        payload["reasoning_effort"] = "low"
+
+    start = time.perf_counter()
+    resp: httpx.Response | None = None
+    for attempt in range(4):
+        with httpx.Client(timeout=120.0) as client:
+            resp = client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+        if resp.status_code != 429 or attempt == 3:
+            break
+        retry_after = resp.headers.get("retry-after")
+        wait_s = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else 20.0
+        time.sleep(min(max(wait_s, 2.0), 45.0))
+
+    elapsed = time.perf_counter() - start
+    assert resp is not None
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Groq API error {resp.status_code}: {resp.text[:500]}")
+
+    data = resp.json()
+    content = data["choices"][0]["message"]["content"]
+    parsed = schema.model_validate_json(content)
+
+    usage = data.get("usage", {})
+    in_tokens = usage.get("prompt_tokens", 0) or 0
+    out_tokens = usage.get("completion_tokens", 0) or 0
+    price_in, price_out = GROQ_PRICES.get(model, (0.0, 0.0))
+    cost = (in_tokens * price_in + out_tokens * price_out) / 1_000_000
+    return LLMResult(parsed=parsed, model=f"groq/{model}", cost_usd=cost, seconds=elapsed)
+
+
+def ask_structured(system: str, prompt: str, schema: type[T], max_tokens: int = 16000) -> LLMResult[T]:
+    """Call the configured LLM provider and return a validated Pydantic object."""
+    provider = _select_provider()
+    if provider == "groq":
+        return _ask_groq(system, prompt, schema, max_tokens)
+    if provider == "gemini":
+        return _ask_gemini(system, prompt, schema, max_tokens)
+    return shared_ask(system, prompt, schema, max_tokens=max_tokens)
+
+
+def combine_llm_results(results: list[LLMResult], final_parsed: T) -> LLMResult[T]:
+    """Aggregate cost and latency across multi-pass LLM calls."""
+    if not results:
+        raise ValueError("combine_llm_results requires at least one LLMResult")
+    models = sorted({r.model for r in results})
+    return LLMResult(
+        parsed=final_parsed,
+        model=models[0] if len(models) == 1 else "+".join(models),
+        cost_usd=sum(r.cost_usd for r in results),
+        seconds=sum(r.seconds for r in results),
+    )
