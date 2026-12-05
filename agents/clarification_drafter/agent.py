@@ -1,8 +1,20 @@
 """Clarification Drafter (Expert 5 — Bonus).
 
-Turns every missing, unclear, or contradictory item from Expert 1 (Spec Compliance)
-and Expert 2 (Bid Leveler) into prioritized supplier clarification questions and
-ready-to-review draft RFI emails citing the exact document, page, and quote.
+Turns every missing, unclear, or contradictory item from Expert 1 (Spec Compliance),
+the questions Expert 2 (Bid Leveler) asks each vendor, and late deliveries from Expert 3
+(Delivery Risk) into prioritized supplier clarification questions and ready-to-review draft
+RFI emails citing the exact document, page, and quote.
+
+Sources:
+- Spec compliance: contradictions, then each missing/unclear finding (asked with the spec
+  agent's own gap question when it wrote one), then each deviation (asks whether the vendor
+  can offer a compliant option).
+- Bid leveler: its own per-vendor questions (result.questions), which already leave out
+  vendors that fail the spec. The spec questions it copies in are not asked twice. Older
+  outputs without result.questions fall back to its missing/unclear findings; the vendor is
+  read from the topic ("V-B/freight"), and findings that name no vendor are skipped.
+- Delivery risk: each bid that may arrive after the need-by date (risk high or medium).
+Only quotes the upstream agent verified are cited.
 
 Zero-hallucination design: only asks about verified gaps, never guesses answers,
 and ALWAYS sets `needs_human = True` so a buyer approves before sending.
@@ -13,6 +25,7 @@ Run: python -m agents.clarification_drafter.agent path/to/input.json
 from __future__ import annotations
 
 import json
+import re
 import time
 import sys
 from collections import defaultdict
@@ -67,6 +80,16 @@ IMPORTANT_KEYWORDS = (
 )
 
 
+# The short keywords below match whole words of a topic only ("ul" must not match "modular").
+def _has(topic: str, keywords: tuple[str, ...]) -> bool:
+    words = set(topic.split("_"))
+    return any((k in words) if len(k) <= 4 else (k in topic) for k in keywords)
+
+
+_VENDOR_TOPIC = re.compile(r"^(?P<vendor>[^/]+)/(?P<topic>.+)$")
+_BID_DOC = re.compile(r"^BID-(?P<vendor>.+)-R\d+$")
+
+
 class Input(BaseModel):
     project_id: str = "alpha"
     item_id: str = "SWGR-480V-01"
@@ -79,6 +102,10 @@ class Input(BaseModel):
     # Or pass already-loaded AgentOutput dicts directly (used when chained via MCP).
     spec_outputs: list[dict[str, Any]] = Field(default_factory=list)
     bid_outputs: list[dict[str, Any]] = Field(default_factory=list)
+    # Expert 3 (delivery_risk) outputs that checked bids: late bids get a schedule question.
+    delivery_output_paths: list[str] = Field(default_factory=list)
+    delivery_outputs: list[dict[str, Any]] = Field(default_factory=list)
+    vendor_names: dict[str, str] = Field(default_factory=dict)  # vendor_id -> company name, for the greeting
 
 
 class ClarificationQuestion(BaseModel):
@@ -88,7 +115,7 @@ class ClarificationQuestion(BaseModel):
     topic: str
     blocks: Blocks
     source_agent: str
-    status: Literal["missing", "unclear", "contradiction"]
+    status: Literal["missing", "unclear", "contradiction", "deviates", "unpriced", "late"]
     question: str
     citations: list[Evidence] = Field(default_factory=list)
 
@@ -112,15 +139,15 @@ def _priority_and_blocks(topic: str, source_agent: str, is_contradiction: bool =
     low = topic.strip().lower().replace("-", "_").replace(" ", "_")
     if is_contradiction:
         return "blocking", "technical_approval" if source_agent == "spec_compliance" else "commercial_award"
-    if any(k in low for k in ("finish", "paint", "color", "coat", "nameplate", "label")):
+    if _has(low, ("finish", "paint", "color", "coat", "nameplate", "label")):
         return "minor", "documentation"
-    if any(k in low for k in ("lead_time", "delivery", "schedule")):
+    if _has(low, ("lead_time", "delivery", "schedule")):
         return "blocking", "schedule_confirmation"
-    if any(k in low for k in ("price", "freight", "tax", "exclusion", "validity", "payment", "install")):
+    if _has(low, ("price", "freight", "tax", "exclusion", "validity", "payment", "install")):
         return "blocking", "commercial_award"
-    if any(k in low for k in BLOCKING_KEYWORDS):
+    if _has(low, BLOCKING_KEYWORDS):
         return "blocking", "technical_approval"
-    if any(k in low for k in IMPORTANT_KEYWORDS):
+    if _has(low, IMPORTANT_KEYWORDS):
         return "important", "technical_approval" if source_agent == "spec_compliance" else "commercial_award"
     return "minor", "documentation"
 
@@ -132,12 +159,15 @@ def _format_citation(ev: Evidence) -> str:
 
 
 def _parse_evidence(raw_list: list[dict[str, Any]] | None) -> list[Evidence]:
+    """The quotes the upstream agent verified; an unverified quote is never cited to a vendor."""
     parsed: list[Evidence] = []
     for item in raw_list or []:
         try:
-            parsed.append(Evidence.model_validate(item))
+            ev = Evidence.model_validate(item)
         except Exception:
             continue
+        if ev.verified:
+            parsed.append(ev)
     return parsed
 
 
@@ -145,10 +175,14 @@ def _question_from_finding(
     finding: dict[str, Any],
     vendor_id: str,
     source_agent: str,
+    topic: str | None = None,
+    written: str | None = None,
 ) -> ClarificationQuestion:
-    topic = str(finding.get("topic", "unspecified_item"))
+    """topic: the finding's topic without a vendor prefix. written: the upstream agent's own
+    question for this gap, used instead of the template when given."""
+    topic = topic or str(finding.get("topic", "unspecified_item"))
     status = str(finding.get("status", "unclear"))
-    q_status: Literal["missing", "unclear", "contradiction"] = "missing" if status == "missing" else "unclear"
+    q_status = "missing" if status == "missing" else "deviates" if status == "deviates" else "unclear"
     expected = finding.get("expected")
     found = finding.get("found")
     explanation = str(finding.get("explanation", "")).strip()
@@ -157,7 +191,16 @@ def _question_from_finding(
     priority, blocks = _priority_and_blocks(topic, source_agent)
     label = topic.replace("_", " ")
 
-    if q_status == "missing":
+    if written:
+        q_text = written
+    elif q_status == "deviates":
+        found_note = f" Your document states '{found}'." if found else ""
+        req_note = f" The spec requires '{expected}'." if expected else ""
+        q_text = (
+            f"Your product does not meet the {label} requirement.{req_note}{found_note} "
+            "Can you offer a compliant option, and would it change your price or lead time?"
+        )
+    elif q_status == "missing":
         req_note = f" (spec/scope requires: {expected})" if expected else ""
         q_text = (
             f"Your submittal does not state {label}{req_note}. "
@@ -219,39 +262,102 @@ def _questions_from_spec_output(payload: dict[str, Any]) -> list[ClarificationQu
             )
         )
 
-    # 2. Every missing or unclear finding from Spec Compliance.
-    for f in payload.get("findings") or []:
-        status = f.get("status")
-        if status not in ("missing", "unclear"):
-            continue
-        topic = str(f.get("topic", ""))
-        if topic.strip().lower() in seen_topics:
-            continue
-        seen_topics.add(topic.strip().lower())
-        questions.append(_question_from_finding(f, vendor_id, "spec_compliance"))
+    # 2. Every missing or unclear finding, then every deviation, from Spec Compliance.
+    gap_question = {str(g.get("topic", "")).strip().lower(): g.get("question") for g in result.get("gaps") or []}
+    for wanted in (("missing", "unclear"), ("deviates",)):
+        for f in payload.get("findings") or []:
+            if f.get("status") not in wanted:
+                continue
+            topic = str(f.get("topic", ""))
+            if topic.strip().lower() in seen_topics:
+                continue
+            seen_topics.add(topic.strip().lower())
+            questions.append(_question_from_finding(f, vendor_id, "spec_compliance",
+                                                    written=gap_question.get(topic.strip().lower())))
 
     return questions
 
 
-def _questions_from_bid_output(payload: dict[str, Any]) -> list[ClarificationQuestion]:
+def _bid_topic(question: str) -> str:
+    """Name the scope item a bid leveler question is about, from the leveler's own descriptions."""
+    from agents.bid_leveler.agent import SCOPE
+
+    low = question.lower()
+    for name, (desc, _) in SCOPE.items():
+        if desc.lower() in low:
+            return name
+    for name, words in (("price", ("price for the base scope",)), ("lead_time", ("lead time",)), ("validity", ("valid",))):
+        if any(w in low for w in words):
+            return name
+    return "bid_terms"
+
+
+def _questions_from_bid_output(payload: dict[str, Any], spec_asks: set[str]) -> list[ClarificationQuestion]:
+    """spec_asks: the spec agent's questions, already asked; the leveler copies them into its own list."""
     questions: list[ClarificationQuestion] = []
     result = payload.get("result") or {}
-    default_vendor = str(result.get("recommended_vendor_id") or "UNKNOWN_VENDOR")
+    findings = {str(f.get("topic", "")): f for f in payload.get("findings") or []}
 
+    if "questions" in result:  # the leveler's own per-vendor questions
+        for vq in result.get("questions") or []:
+            vendor_id = str(vq.get("vendor_id"))
+            for text in vq.get("questions") or []:
+                if " ".join(text.split()) in spec_asks:
+                    continue
+                topic = _bid_topic(text)
+                source = findings.get(f"{vendor_id}/{topic}", {})
+                status = "unpriced" if "cost to add" in text else "missing" if "doesn't mention" in text else "unclear"
+                priority, blocks = (("blocking" if vq.get("affects_recommendation") else "important"), "commercial_award")
+                if topic in ("lead_time",):
+                    priority, blocks = "blocking", "schedule_confirmation"
+                questions.append(ClarificationQuestion(
+                    question_id="", vendor_id=vendor_id, priority=priority, topic=topic, blocks=blocks,
+                    source_agent="bid_leveler", status=status, question=text,
+                    citations=_parse_evidence(source.get("evidence"))))
+        return questions
+
+    # Older outputs: missing or unclear findings. The vendor comes from the topic ("V-B/freight"),
+    # an explicit vendor_id, or a bid document id ("BID-V-B-R0"); findings that name none are skipped.
     for f in payload.get("findings") or []:
-        status = f.get("status")
-        if status not in ("missing", "unclear"):
+        if f.get("status") not in ("missing", "unclear"):
             continue
-        # Try to infer vendor_id from finding or topic prefix (e.g. "V-A_freight") or evidence doc_id.
-        vendor_id = str(f.get("vendor_id") or "")
+        raw_topic = str(f.get("topic", ""))
+        m = _VENDOR_TOPIC.match(raw_topic)
+        vendor_id, topic = (m["vendor"], m["topic"]) if m else (str(f.get("vendor_id") or ""), raw_topic)
         if not vendor_id:
-            evs = f.get("evidence") or []
-            if evs and isinstance(evs[0], dict) and evs[0].get("doc_id"):
-                vendor_id = str(evs[0]["doc_id"])
-            else:
-                vendor_id = default_vendor
-        questions.append(_question_from_finding(f, vendor_id, "bid_leveler"))
+            docs = [e.get("doc_id", "") for e in f.get("evidence") or [] if isinstance(e, dict)]
+            bid = next((_BID_DOC.match(d) for d in docs if _BID_DOC.match(d)), None)
+            vendor_id = bid["vendor"] if bid else ""
+        if not vendor_id:
+            continue  # not about one vendor (e.g. the leveler's "recommendation")
+        questions.append(_question_from_finding(f, vendor_id, "bid_leveler", topic=topic))
 
+    return questions
+
+
+def _questions_from_delivery_output(payload: dict[str, Any]) -> list[ClarificationQuestion]:
+    """A bid that may arrive after the need-by date: ask whether the vendor can make the date."""
+    questions: list[ClarificationQuestion] = []
+    findings = {str(f.get("topic", "")): f for f in payload.get("findings") or []}
+    for b in (payload.get("result") or {}).get("bids") or []:
+        if b.get("risk") not in ("high", "medium") or not b.get("need_by"):
+            continue
+        vendor_id = str(b["vendor_id"])
+        f = findings.get(f"{vendor_id}/delivery", {})
+        bid_quotes = [e for e in _parse_evidence(f.get("evidence")) if e.doc_id.startswith("BID-")]
+        quoted = f' Your bid quotes "{bid_quotes[0].quote}"' if bid_quotes else ""
+        ordered = re.search(r"if ordered (\d{4}-\d{2}-\d{2})", str(f.get("found") or ""))
+        when = (f" Ordered on {ordered[1]}, it would arrive {b['arrival_earliest']} to {b['arrival_latest']},"
+                if ordered and b.get("arrival_earliest") else " That is")
+        late = (f"up to {b['days_late']} days after" if (b.get("days_late") or 0) > 0
+                else f"only {-(b.get('days_late') or 0)} days before")
+        questions.append(ClarificationQuestion(
+            question_id="", vendor_id=vendor_id, priority="blocking", topic="lead_time",
+            blocks="schedule_confirmation", source_agent="delivery_risk", status="late",
+            question=(f"We need the equipment on site by {b['need_by']}.{quoted}{when} {late} that date. "
+                      + (f"Can you deliver by {b['need_by']}, and what would it cost to expedite?" if (b.get("days_late") or 0) > 0
+                         else f"Can you confirm you will deliver by {b['need_by']}, or earlier?")),
+            citations=bid_quotes))
     return questions
 
 
@@ -262,6 +368,7 @@ def _build_draft_email(
     item_id: str,
     buyer_name: str,
     response_due_date: str | None,
+    vendor_name: str | None = None,
 ) -> DraftEmail:
     blocking_count = sum(1 for q in vendor_questions if q.priority == "blocking")
     subject_tag = "Action Required — " if blocking_count else ""
@@ -274,7 +381,7 @@ def _build_draft_email(
     )
 
     lines = [
-        f"Hi {vendor_id} Sales / Estimating Team,",
+        f"Hi {vendor_name or vendor_id} Sales / Estimating Team,",
         "",
         f"Thank you for your submittal for {item_id} on {project_name}. "
         "Before we can finalize our technical and commercial review, please clarify the following item(s) "
@@ -321,18 +428,27 @@ def run(inp: Input) -> AgentOutput[Result]:
     for p in inp.bid_output_paths:
         bid_payloads.append(json.loads(Path(p).read_text(encoding="utf-8")))
 
+    delivery_payloads = list(inp.delivery_outputs)
+    for p in inp.delivery_output_paths:
+        delivery_payloads.append(json.loads(Path(p).read_text(encoding="utf-8")))
+
     all_questions: list[ClarificationQuestion] = []
     for sp in spec_payloads:
         all_questions.extend(_questions_from_spec_output(sp))
+    spec_asks = {" ".join(str(g.get("question", "")).split()) for sp in spec_payloads
+                 for g in (sp.get("result") or {}).get("gaps") or []}
     for bp in bid_payloads:
-        all_questions.extend(_questions_from_bid_output(bp))
+        all_questions.extend(_questions_from_bid_output(bp, spec_asks))
+    for dp in delivery_payloads:
+        all_questions.extend(_questions_from_delivery_output(dp))
 
-    # Deduplicate by (vendor_id, normalized topic) and sort: blocking -> important -> minor.
+    # Deduplicate by (vendor_id, source agent, normalized topic): two agents asking about the same
+    # topic ask different things (spec: does it comply; leveler: is it in the price).
     priority_rank = {"blocking": 0, "important": 1, "minor": 2}
     deduped: list[ClarificationQuestion] = []
-    seen_keys: set[tuple[str, str]] = set()
+    seen_keys: set[tuple[str, str, str]] = set()
     for q in sorted(all_questions, key=lambda x: (x.vendor_id, priority_rank[x.priority], x.topic)):
-        key = (q.vendor_id, q.topic.strip().lower())
+        key = (q.vendor_id, q.source_agent, q.topic.strip().lower())
         if key in seen_keys:
             continue
         seen_keys.add(key)
@@ -359,6 +475,7 @@ def run(inp: Input) -> AgentOutput[Result]:
             item_id=inp.item_id,
             buyer_name=inp.buyer_name,
             response_due_date=inp.response_due_date,
+            vendor_name=inp.vendor_names.get(vendor_id),
         )
         emails.append(email)
 

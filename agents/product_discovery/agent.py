@@ -9,7 +9,10 @@ Zero-hallucination design:
 - Never searches the open web or invents product/model numbers.
 - Copies manufacturer/model strings verbatim from the datasheet with page citations.
 - No alternative is recommended unless Expert 1 has verified it (`spec_check_run_id`).
-- Escalates to a human (`needs_human = True`) whenever no full match exists in the catalog.
+- Escalates to a human (`needs_human = True`) whenever no full match exists in the catalog,
+  or a candidate's spec check could not run.
+- When searching because the bid is late (reason too_late/both), an alternative is a full match
+  only if its lead time is known and it arrives by the need-by date; unknown lead time = partial.
 
 Run: python -m agents.product_discovery.agent path/to/input.json
 """
@@ -116,42 +119,60 @@ def _discover_catalog_files(inp: Input) -> list[Path]:
     return files
 
 
-def _extract_identity_from_doc(doc: Document) -> tuple[str, str, Evidence]:
-    """Extract manufacturer and verbatim model line directly from page 1 of the datasheet."""
-    first_page = doc.pages[0] if doc.pages else ""
-    lines = [line.strip() for line in first_page.splitlines() if line.strip()]
-    joined_head = "\n".join(lines[:25])
+_MODEL = re.compile(r"\bMODEL\s+([A-Z0-9][A-Z0-9\-/\.]+)", re.IGNORECASE)
+_TYPE = re.compile(r"(?<!NEMA )\bType\s+[A-Z][A-Z0-9\-]+\b")  # "Type WL", not "NEMA Type 1" or "Type 3R"
+_FAMILIES = ("reliagear", "magnum", "power-zone", "wl")
 
-    # Manufacturer: match known switchgear OEMs verbatim, else first non-empty header line.
-    manufacturer = "Unknown (see datasheet)"
+
+def _find_manufacturer(doc: Document, pages: int = 6) -> tuple[str, Evidence | None]:
+    """The known OEM named most often in the first pages, with the line that names it first.
+
+    Real datasheets often keep the brand off page 1 (ABB's ReliaGear bulletin names ABB on
+    pages 3 and 6), so page 1 alone is not enough. Short names (ABB, GE) must match case.
+    """
+    best: tuple[int, int, str, Evidence] | None = None
     for mfr in KNOWN_MANUFACTURERS:
-        if re.search(rf"\b{re.escape(mfr)}\b", joined_head, re.IGNORECASE):
-            manufacturer = mfr
-            break
+        pattern = re.compile(rf"\b{re.escape(mfr)}\b", 0 if len(mfr) <= 3 else re.IGNORECASE)
+        hits = [(i, line.strip()) for i, page in enumerate(doc.pages[:pages])
+                for line in page.splitlines() if pattern.search(line)]
+        if not hits:
+            continue
+        page, line = hits[0]
+        ev = Evidence(doc_id=doc.doc_id, file=doc.path.name, page=page + 1, quote=line[:160], verified=False)
+        if best is None or (len(hits), -page) > (best[0], best[1]):
+            best = (len(hits), -page, mfr, ev)
+    return (best[2], best[3]) if best else ("Unknown (see datasheet)", None)
 
-    # Model: look for explicit "MODEL ..." or catalog/product line verbatim on page 1.
-    model_line = lines[0] if lines else doc.doc_id
-    model = model_line
-    for line in lines[:20]:
-        m = re.search(r"\bMODEL\s+([A-Z0-9][A-Z0-9\-/\.]+)", line, re.IGNORECASE)
-        if m:
-            model = m.group(1)
-            model_line = line
-            break
-        if any(k in line.lower() for k in ("switchgear", "reliagear", "magnum", "power-zone", "wl")):
-            model = line[:80]
-            model_line = line
-            break
 
-    quote = model_line[:160]
-    ev = Evidence(
-        doc_id=doc.doc_id,
-        file=doc.path.name,
-        page=1,
-        quote=quote,
-        verified=False,
-    )
-    return manufacturer, model, ev
+def _extract_identity_from_doc(doc: Document) -> tuple[str, str, list[Evidence]]:
+    """Manufacturer and model copied verbatim from the datasheet, with the lines that show them.
+
+    Model, in order: a "MODEL X" label, a "Type X" designation, a product family name
+    (ReliaGear, Magnum, Power-Zone, WL) as a whole word, then a line that only says
+    "switchgear". Nothing found: "Not stated (see datasheet)".
+    """
+    lines = [line.strip() for line in (doc.pages[0] if doc.pages else "").splitlines() if line.strip()][:25]
+
+    def first(test):
+        return next(((line, m) for line in lines if (m := test(line))), None)
+
+    model, model_line = "Not stated (see datasheet)", None
+    if hit := first(_MODEL.search):
+        model_line, model = hit[0], hit[1].group(1)
+    elif hit := first(_TYPE.search):
+        model_line, model = hit[0], hit[1].group(0)
+    elif hit := first(lambda l: any(re.search(rf"(?<![\w-]){re.escape(k)}(?![\w-])", l.lower()) for k in _FAMILIES)):
+        model_line = model = hit[0][:80]
+    elif hit := first(lambda l: "switchgear" in l.lower()):
+        model_line = model = hit[0][:80]
+
+    manufacturer, mfr_ev = _find_manufacturer(doc)
+    evidence = []
+    if model_line:
+        evidence.append(Evidence(doc_id=doc.doc_id, file=doc.path.name, page=1, quote=model_line[:160], verified=False))
+    if mfr_ev and not any(e.quote == mfr_ev.quote for e in evidence):
+        evidence.append(mfr_ev)
+    return manufacturer, model, evidence
 
 
 def _shortlist_candidates(
@@ -213,7 +234,8 @@ def _classify_match(
     timing_status: TimingStatus,
 ) -> MatchLevel:
     if spec_verdict == "passes":
-        if reason in ("too_late", "both") and timing_status == "late":
+        # Searching because the bid is late: only an alternative known to arrive on time is a full match.
+        if reason in ("too_late", "both") and timing_status != "on_time":
             return "partial"
         return "full"
     if spec_verdict == "needs_review":
@@ -237,21 +259,27 @@ def run(inp: Input) -> AgentOutput[Result]:
     total_cost = 0.0
     models_used: set[str] = set()
 
+    errors: list[str] = []
     for doc in shortlisted:
         docs_by_id[doc.doc_id] = doc
-        manufacturer, model, id_ev = _extract_identity_from_doc(doc)
+        manufacturer, model, id_evs = _extract_identity_from_doc(doc)
 
         # Mandatory verification loop: every candidate is verified through Expert 1 (Spec Compliance).
-        spec_out = run_spec_compliance(
-            SpecInput(
-                project_id=inp.project_id,
-                item_id=inp.item_id,
-                vendor_id=doc.doc_id,
-                spec_path=inp.spec_path,
-                product_paths=[str(doc.path)],
-                two_pass=inp.two_pass,
+        # A candidate whose check fails is reported, never recommended, and the others still run.
+        try:
+            spec_out = run_spec_compliance(
+                SpecInput(
+                    project_id=inp.project_id,
+                    item_id=inp.item_id,
+                    vendor_id=doc.doc_id,
+                    spec_path=inp.spec_path,
+                    product_paths=[str(doc.path)],
+                    two_pass=inp.two_pass,
+                )
             )
-        )
+        except Exception as exc:  # model quota, bad PDF, network
+            errors.append(f"{doc.path.name}: {type(exc).__name__}: {str(exc)[:160]}")
+            continue
         total_cost += spec_out.cost_usd
         if spec_out.model:
             models_used.add(spec_out.model)
@@ -273,6 +301,8 @@ def run(inp: Input) -> AgentOutput[Result]:
             gap_labels.append(f"delivery_timing (late by {days_late}d)")
         elif timing_status == "at_risk" and days_late is not None:
             gap_labels.append(f"delivery_timing (up to {days_late}d late)")
+        elif timing_status == "unknown" and inp.reason in ("too_late", "both"):
+            gap_labels.append("delivery_timing (lead time unknown)")
 
         explanation = (
             f"{manufacturer} ({model}) verified via Expert 1 ({spec_out.run_id}): "
@@ -281,14 +311,13 @@ def run(inp: Input) -> AgentOutput[Result]:
         )
 
         # Combine identity evidence + up to 2 verified spec-check evidence quotes.
-        ev_list = [id_ev]
+        ev_list = list(id_evs)
         for f in spec_out.findings:
-            for ev in f.evidence:
-                if ev.verified and ev.doc_id == doc.doc_id:
-                    ev_list.append(ev)
-                    break
-            if len(ev_list) >= 3:
+            if len(ev_list) >= len(id_evs) + 2:
                 break
+            ev = next((e for e in f.evidence if e.verified and e.doc_id == doc.doc_id), None)
+            if ev:
+                ev_list.append(ev)
 
         alternatives.append(
             AlternativeProduct(
@@ -334,25 +363,29 @@ def run(inp: Input) -> AgentOutput[Result]:
     none_n = sum(a.match == "none" for a in alternatives)
     recommended = alternatives[0].product_id if alternatives and alternatives[0].match == "full" else None
 
+    checked = len(alternatives)
     if not catalog_files:
         summary = f"No catalog datasheets found in {inp.catalog_dir}; manual sourcing required."
     elif recommended:
         best = alternatives[0]
         summary = (
-            f"Found {full_n} verified full match(es) out of {len(shortlisted)} catalog candidate(s). "
+            f"Found {full_n} verified full match(es) out of {checked} catalog candidate(s). "
             f"Recommended: {best.manufacturer} {best.model} ({best.product_id}, run {best.spec_check_run_id})."
         )
     else:
         summary = (
-            f"No full match found in catalog ({partial_n} partial, {none_n} no-match out of {len(shortlisted)} verified). "
+            f"No full match found in catalog ({partial_n} partial, {none_n} no-match out of {checked} verified). "
             "Human review required to evaluate partial matches or source additional datasheets."
         )
+
+    if errors:
+        summary += f" {len(errors)} candidate(s) could not be checked: " + "; ".join(errors)
 
     findings = verify(findings, docs_by_id)
     result = Result(
         reason=inp.reason,
         catalog_scanned=len(catalog_files),
-        candidates_verified=len(shortlisted),
+        candidates_verified=checked,
         full_matches=full_n,
         partial_matches=partial_n,
         no_matches=none_n,
@@ -364,9 +397,11 @@ def run(inp: Input) -> AgentOutput[Result]:
     output = build_output("product_discovery", inp.project_id, inp.item_id, findings, result, started)
     output.cost_usd = round(total_cost, 4)
     output.model = "+".join(sorted(models_used)) if models_used else None
-    if recommended is None:
+    if recommended is None or errors:
         output.needs_human = True
-        output.human_reason = "No full verified match found in local catalog"
+        output.human_reason = "; ".join(
+            ([] if recommended else ["No full verified match found in local catalog"])
+            + ([f"{len(errors)} candidate(s) could not be checked"] if errors else []))
     return output
 
 
