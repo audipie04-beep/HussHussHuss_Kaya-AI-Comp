@@ -1,0 +1,5 @@
+po_id,item_id,vendor_id,order_date,lead_time_weeks_min,lead_time_weeks_max
+PO-1001,SWGR-480V-01,V-A,2026-12-01,12,16
+PO-1002,XFMR-2000KVA-01,V-B,2026-11-15,30,40
+PO-1003,GEN-500KW-01,V-C,2026-12-10,20,26
+PO-1004,CHILLER-01,V-D,2026-12-10,,

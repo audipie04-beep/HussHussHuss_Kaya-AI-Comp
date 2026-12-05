@@ -11,6 +11,8 @@ Procurement expert agents that Kaya's agent Amber can call. Each agent reads pro
 | Spec Compliance Checker | Kasak | `agents/spec_compliance/` | Yes |
 | Bid Leveler | Aditya | `agents/bid_leveler/` | Yes |
 | Delivery Risk Checker | Aditi | `agents/delivery_risk/` | No (date math for now) |
+| Product Discovery: finds alternative products in the local datasheet catalog | Kasak | `agents/product_discovery/` | No, but it runs the spec compliance agent on each candidate |
+| Clarification Drafter: vendor questions from the other agents' gaps | Kasak | `agents/clarification_drafter/` | No |
 
 Work only in your own folder. Changes to `shared/` affect everyone, so tell the team first.
 
@@ -26,6 +28,8 @@ cp .env.example .env
 ```
 
 Get a free Gemini API key at https://aistudio.google.com/apikey and put it in `.env` as `GEMINI_API_KEY=...`. Each person uses their own key. Never commit `.env` or paste the key in the repo.
+
+Run the tests with `python -m pytest tests agents` (the bid leveler is scored with its own eval; see Bid leveler accuracy).
 
 ## Run an agent
 
@@ -85,7 +89,19 @@ Open `highlights/report.html` in a browser.
 
 Delivery risk CSV columns:
 - `schedule.csv`: `item_id,need_by_date`
-- `orders.csv`: `po_id,item_id,vendor_id,order_date,lead_time_weeks_min,lead_time_weeks_max`
+- `orders.csv`: `po_id,item_id,vendor_id,order_date,lead_time_weeks_min,lead_time_weeks_max`, plus optional `received_date` and `status` (`cancelled` rows are ignored)
+
+The delivery risk agent can also check bids for an item that isn't ordered yet, using the bid leveler's output (`orders_path` is then optional):
+
+```json
+{"schedule_path": "data/schedule/schedule.csv", "item_id": "SWGR-480V-01", "order_date": "2026-12-07",
+ "bids": [{"vendor_id": "V-B", "path": "data/bids/case_05/vendor_b.txt",
+           "lead_time_weeks_min": 30, "lead_time_weeks_max": 32,
+           "lead_time_quote": "Lead time: 30 to 32 weeks after approved drawings.",
+           "leveled_price": 201731.25, "spec_verdict": "passes"}]}
+```
+
+`lead_time_weeks_min`, `lead_time_weeks_max`, `leveled_price` and `spec_verdict` are in the bid leveler's `result.bids`; `lead_time_quote` is the quote of its `<vendor>/lead_time` finding; `path` is the bid file given to the leveler. For each bid the agent says when it would arrive if ordered on `order_date` (default today) and checks the quote is in the bid. Then it checks the bid the leveler ranks first (`recommended_vendor_id`, or else the cheapest bid that doesn't fail spec): if that bid may be late while another one would arrive in time, a person decides between schedule and price. When a bid counts its lead time from drawing approval, the agent can't know how long approval will take, so it says how many weeks of approval the schedule has room for.
 
 ## Bid leveler accuracy
 
