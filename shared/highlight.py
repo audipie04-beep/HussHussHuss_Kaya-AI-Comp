@@ -63,8 +63,10 @@ def highlight(output: dict, agent_input: dict, out: Path) -> list[Path]:
         for finding, ev in items:
             page = pdf[0 if path.suffix.lower() == ".csv" else (ev["page"] or 1) - 1]
             quote = " ".join(ev["quote"].split())
-            hits = (page.search_for(quote, quads=True, flags=SEARCH)
-                    or page.search_for(quote[:40], quads=True, flags=SEARCH))
+            # A quote from a table row ("Spare parts |  | X") isn't one run of text in the PDF:
+            # fall back to its longest cell, then to its first 40 characters.
+            cells = sorted((c.strip() for c in quote.split("|") if len(c.strip()) > 3), key=len, reverse=True)
+            hits = next((h for q in (quote, *cells[:1], quote[:40]) if (h := page.search_for(q, quads=True, flags=SEARCH))), [])
             if not hits:
                 continue
             annot = page.add_highlight_annot(hits)

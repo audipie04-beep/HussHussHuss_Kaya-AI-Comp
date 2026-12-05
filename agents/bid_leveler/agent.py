@@ -31,6 +31,7 @@ Two kinds of finding have no quote: scope items a bid never mentions (you can't 
 absence) and the final "recommendation", which code computes from the other findings.
 """
 
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -244,13 +245,14 @@ def _problems(doc: Document, ex: Extract) -> list[str]:
 
     if ex.base_price is not None:
         check("price", ex.price_quote)
-        if not _in_quote(ex.base_price, ex.price_quote):
-            problems.append(f"base_price {_num(ex.base_price)} does not appear in price_quote")
+        if not _in_quote(ex.base_price, ex.price_quote, doc):
+            problems.append(f"base_price {_num(ex.base_price)} is not in price_quote, or price_quote is not "
+                            "copied exactly from the document")
     if ex.lead_time_weeks_max is not None:
         check("lead time", ex.lead_time_quote)
         numbers = [n for n in (ex.lead_time_weeks_min, ex.lead_time_weeks_max) if n is not None]
-        if not all(_in_quote(n, ex.lead_time_quote) for n in numbers):
-            problems.append("the lead time numbers do not appear in lead_time_quote")
+        if not all(_in_quote(n, ex.lead_time_quote, doc) for n in numbers):
+            problems.append("the lead time numbers are not in lead_time_quote, or it is not copied exactly")
     reported = set()
     for item in ex.scope:
         reported.add(item.scope)
@@ -259,9 +261,9 @@ def _problems(doc: Document, ex: Extract) -> list[str]:
         check(item.scope, item.quote)
         if item.price_if_added is not None:
             check(f"{item.scope} price", item.price_quote)
-            if not _in_quote(item.price_if_added, item.price_quote):
-                problems.append(f"{item.scope}: price_if_added {_num(item.price_if_added)} does not "
-                                "appear in price_quote")
+            if not _in_quote(item.price_if_added, item.price_quote, doc):
+                problems.append(f"{item.scope}: price_if_added {_num(item.price_if_added)} is not in "
+                                "price_quote, or price_quote is not copied exactly")
     problems += [f"{name}: not reported; report every scope item" for name in SCOPE if name not in reported]
     for term in ex.terms:
         check(term.kind, term.quote)
@@ -338,33 +340,40 @@ def _money(currency: str | None, amount: float) -> str:
     return f"{currency or ''} {amount:,.2f}".strip()
 
 
-def _in_quote(number: float | None, quote: Quote | None) -> bool:
-    """True if the number appears in its quote, e.g. 193500 in '$193,500.00'."""
+def _flat(text: str) -> str:
+    """Lower case, no commas or table separators, single spaces: '$193,500.00 |' -> '$193500.00'."""
+    return " ".join(text.replace(",", "").replace("|", " ").lower().split())
+
+
+def _in_quote(number: float | None, quote: Quote | None, doc: Document) -> bool:
+    """True if the number appears in its quote (193500 in '$193,500.00') and the quote is copied
+    exactly from the bid. The quote checker allows tiny wording differences; numbers get none."""
     if number is None or quote is None:
         return False
-    text = str(int(number)) if number == int(number) else str(number)
-    return text in quote.text.replace(",", "")
+    source = quote._doc or doc  # a carried-over quote comes from the earlier revision
+    words = _flat(quote.text)
+    return _num(number) in words and any(words in _flat(page) for page in source.pages)
 
 
-def _own_price(item: ScopeItem) -> float | None:
-    """The vendor's own price for adding an item, if the number really is in its quote."""
+def _own_price(item: ScopeItem, doc: Document) -> float | None:
+    """The vendor's own price for adding an item, if the number really is in its quote and the bid."""
     price = item.price_if_added
-    return price if price is not None and _in_quote(price, item.price_quote) else None
+    return price if price is not None and _in_quote(price, item.price_quote, doc) else None
 
 
-def _quoted_adders(scope: dict[str, ScopeItem], rates: dict[str, float | None]) -> dict[str, float]:
+def _quoted_adders(scope: dict[str, ScopeItem], rates: dict[str, float | None], doc: Document) -> dict[str, float]:
     """Items a bid excludes but prices itself, e.g. 'startup offered as an adder of $6,800'."""
     return {name: price for name, item in scope.items()
-            if item.status == "excluded" and rates[name] is not None and (price := _own_price(item)) is not None}
+            if item.status == "excluded" and rates[name] is not None and (price := _own_price(item, doc)) is not None}
 
 
 def _estimate(name: str, item: ScopeItem, base: float, rate: float, currency: str | None,
-              references: dict[str, dict[str, float]]) -> tuple[float, str] | None:
+              references: dict[str, dict[str, float]], doc: Document) -> tuple[float, str] | None:
     """An amount for an item the bid doesn't clearly include and doesn't price, and where it came from.
 
     Real prices first: the vendor's own price (when the bid is unclear about the item), then what
     other vendors quoted for the same item. Only if no bid prices it, a share of the base price."""
-    if (own := _own_price(item)) is not None:
+    if (own := _own_price(item, doc)) is not None:
         return own, "this vendor's own price for it; the bid is unclear whether it is already included"
     quoted = {vendor: adders[name] for vendor, adders in references.items() if name in adders}
     if quoted:
@@ -375,6 +384,12 @@ def _estimate(name: str, item: ScopeItem, base: float, rate: float, currency: st
     return None
 
 
+def _currency(code: str | None) -> str | None:
+    """An ISO code such as USD, or None. A bare "$" could be US, Canadian or Australian dollars."""
+    code = (code or "").strip().upper()
+    return code if re.fullmatch(r"[A-Z]{3}", code) else None
+
+
 def _level(bid_file: BidFile, doc: Document, extract: Extract, scope: dict[str, ScopeItem],
            rates: dict[str, float | None], references: dict[str, dict[str, float]],
            spec_verdict: str | None, carried: list[str]) -> LeveledBid:
@@ -382,16 +397,16 @@ def _level(bid_file: BidFile, doc: Document, extract: Extract, scope: dict[str, 
     base = extract.base_price
     adders, estimates, sources = {}, {}, {}
     if base is not None:
-        adders = _quoted_adders(scope, rates)
+        adders = _quoted_adders(scope, rates, doc)
         for name, item in scope.items():
             if item.status == "included" or name in adders or rates[name] is None:
                 continue
-            if found := _estimate(name, item, base, rates[name], extract.currency, references):
+            if found := _estimate(name, item, base, rates[name], extract.currency, references, doc):
                 estimates[name], sources[name] = found
     total = lambda share: round(base + sum(adders.values()) + share * sum(estimates.values()), 2)  # noqa: E731
     return LeveledBid(
         vendor_id=bid_file.vendor_id, revision=bid_file.revision, file=doc.path.name,
-        base_price=base, currency=extract.currency,
+        base_price=base, currency=_currency(extract.currency),
         quoted_adders=adders, estimates=estimates, estimate_sources=sources,
         leveled_price=total(1) if base is not None else None,
         leveled_price_low=total(0) if base is not None else None,
@@ -427,12 +442,12 @@ def _findings(read: _Read) -> list[Finding]:
     if ex.base_price is None:
         out.append(_finding(vendor, "price", "missing", "No base price found, so this bid can't be ranked.",
                             0.75, [], needs_human=True))
-    elif _in_quote(ex.base_price, ex.price_quote):
+    elif _in_quote(ex.base_price, ex.price_quote, doc):
         out.append(_finding(vendor, "price", "complies", f"Base price {money(ex.base_price)}.", 0.9,
                             _evidence(doc, ex.price_quote), found=money(ex.base_price)))
     else:
-        out.append(_finding(vendor, "price", "unclear", f"Base price {money(ex.base_price)} doesn't appear in "
-                            "its quote; check it by hand.", 0.3, _evidence(doc, ex.price_quote),
+        out.append(_finding(vendor, "price", "unclear", f"Base price {money(ex.base_price)} isn't in both its "
+                            "quote and the bid; check it by hand.", 0.3, _evidence(doc, ex.price_quote),
                             found=money(ex.base_price), needs_human=True))
 
     low, high = ex.lead_time_weeks_min, ex.lead_time_weeks_max
@@ -440,7 +455,7 @@ def _findings(read: _Read) -> list[Finding]:
         out.append(_finding(vendor, "lead_time", "missing", "No lead time found; ask the vendor.", 0.75, []))
     else:
         weeks = f"{low:g} to {high:g} weeks" if low is not None and low != high else f"{high:g} weeks"
-        ok = _in_quote(high, ex.lead_time_quote) and (low is None or _in_quote(low, ex.lead_time_quote))
+        ok = _in_quote(high, ex.lead_time_quote, doc) and (low is None or _in_quote(low, ex.lead_time_quote, doc))
         out.append(_finding(vendor, "lead_time", "complies" if ok else "unclear",
                             f"Lead time {weeks}." if ok else f"Lead time {weeks} doesn't match its quote.",
                             0.9 if ok else 0.3, _evidence(doc, ex.lead_time_quote), found=weeks))
@@ -456,7 +471,7 @@ def _findings(read: _Read) -> list[Finding]:
                     f"{money(bid.estimates[name])} ({bid.estimate_sources[name]}). Tested at zero and double.")
         else:
             note = "Not clearly included; not priced, check it separately."
-        if _own_price(item) is not None and item.price_quote and item.price_quote.text != (item.quote and item.quote.text):
+        if _own_price(item, doc) is not None and item.price_quote and item.price_quote.text != (item.quote and item.quote.text):
             evidence += _evidence(doc, item.price_quote)
         if item.status == "not_mentioned":
             note += " Ask the vendor to confirm."
@@ -531,8 +546,12 @@ def _recommend(bids: list[LeveledBid]) -> tuple[str | None, list[str], list[str]
         reasons.append(f"Left out because no price was found: {', '.join(unpriced)}.")
     if not ranked:
         return None, reasons, ["No bid can be ranked"], rivals
-    if len({b.currency for b in ranked}) > 1:
+    stated = {b.currency for b in ranked if b.currency}
+    if len(stated) > 1:
         return None, reasons, ["Bids are in different currencies; convert them before comparing"], rivals
+    unstated = [b.vendor_id for b in ranked if not b.currency]
+    if unstated and stated:
+        problems.append(f"{', '.join(unstated)} doesn't state a currency; compared as if it were {stated.pop()}")
 
     win = ranked[0]
     money = lambda amount: _money(win.currency, amount)  # noqa: E731
@@ -560,13 +579,15 @@ def _recommend(bids: list[LeveledBid]) -> tuple[str | None, list[str], list[str]
         for b in (b for b in ranked[1:] if b.vendor_id in rivals):
             room = win.leveled_price - known(b)
             if b.estimates and room > 0:
+                held = f", if {win.vendor_id}'s unpriced items cost what we estimate" if win.estimates else ""
                 reasons.append(f"{b.vendor_id} would beat {win.vendor_id} if the items it doesn't price "
-                               f"({names(b.estimates)}) cost less than {money(room)} together; "
+                               f"({names(b.estimates)}) cost less than {money(room)} together{held}; "
                                f"we estimate {money(sum(b.estimates.values()))}.")
             if win.estimates:
+                held = f", if {b.vendor_id}'s unpriced items cost what we estimate" if b.estimates else ""
                 reasons.append(f"{win.vendor_id} stays ahead of {b.vendor_id} only while the items it doesn't "
                                f"price ({names(win.estimates)}) cost under {money(b.leveled_price - known(win))} "
-                               f"together; we estimate {money(sum(win.estimates.values()))}.")
+                               f"together{held}; we estimate {money(sum(win.estimates.values()))}.")
         if rivals:
             problems.append(f"The winner depends on prices no bid gives: {', '.join(rivals)} could beat "
                             f"{win.vendor_id} once those items are priced; send the vendor questions first")
@@ -632,7 +653,7 @@ def run(inp: Input) -> AgentOutput[Result]:
                 _carry_over(old, new)
     # Prices each vendor's newest bid gives for items it excludes; used for other vendors that don't
     # price the same item. A vendor that fails spec compliance still shows what the item costs.
-    quoted = {vendor: _quoted_adders(v[-1].scope, rates) for vendor, v in by_vendor.items()
+    quoted = {vendor: _quoted_adders(v[-1].scope, rates, v[-1].doc) for vendor, v in by_vendor.items()
               if v[-1].extract.base_price is not None}
 
     findings, revisions = [], []
@@ -670,7 +691,8 @@ def run(inp: Input) -> AgentOutput[Result]:
         finding.finding_id = f"F-{number}"
 
     questions = [q for v, versions in by_vendor.items() if inp.spec_verdicts.get(v) != "fails"
-                 if (q := _questions(versions[-1], inp.item_id, v in rivals or (v == winner and bool(rivals))))]
+                 if (q := _questions(versions[-1], inp.item_id, v in rivals or (v == winner and bool(rivals))
+                                     or versions[-1].extract.base_price is None))]
 
     llm = LLMResult(None, calls[0].model, sum(c.cost_usd for c in calls), sum(c.seconds for c in calls))
     result = Result(bids=bids, recommended_vendor_id=winner, reasons=reasons, revisions=revisions,

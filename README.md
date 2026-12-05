@@ -71,6 +71,14 @@ python -m shared.highlight output.json data/bids/case_02/input.json
 
 This writes PDFs to `highlights/` with every verified quote highlighted: green = complies, red = deviates, yellow = missing or unclear. Hover over a highlight to see its finding.
 
+For the bid leveler, one page with the decision, a price chart, what each bid includes (hover for the bid's own words), the vendor emails and the highlighted PDFs:
+
+```bash
+python -m agents.bid_leveler.report output.json data/bids/case_02/input.json
+```
+
+Open `highlights/report.html` in a browser.
+
 ```json
 {"schedule_path": "data/schedule/schedule.csv", "orders_path": "data/schedule/orders.csv"}
 ```
@@ -83,16 +91,19 @@ Delivery risk CSV columns:
 
 Scored with `python -m agents.bid_leveler.eval data/bids/case_0*` against hand-written answer keys (fields, scope items, prices bids give for excluded items, risky terms, revision changes, recommendation, handoff to a person, and whether each quote is really in the bid).
 
-| Case | What it tests | Gemini Flash, current version | Gemini Flash, before pricing from bids |
+| Case | What it tests | Gemini Flash (before the latest fixes) | Groq gpt-oss-120b (current version) |
 | --- | --- | --- | --- |
-| 1 | Hidden exclusions, short validity, a revision that cuts price but drops startup | 44/44 facts, 44/44 quotes, 50 s | 40/40, 44/44 |
-| 2 | Real PDFs with tables and fine print, trade jargon, a decoy total, options that price other things, a budgetary estimate | not re-run yet (daily limit) | 39/39, 34/34 |
-| 3 | A revision letter that only changes some terms (and prices startup as an adder), contradictions between pages | not re-run yet | 40/40, 46/46 |
-| 4 | Different equipment (UPS), a failed spec check, a hidden instruction aimed at AI, a near tie | not re-run yet | 37/37, 37/37 |
+| 1 | Hidden exclusions, short validity, a revision that cuts price but drops startup | 44/44 facts, 44/44 quotes | 44/44 facts, 45/45 quotes |
+| 2 | Real PDFs with tables and fine print, trade jargon, a decoy total, options that price other things, a budgetary estimate | 39/39, 34/34 | 41/42, 32/32: right facts, but no recommendation (a currency gap, fixed since) |
+| 3 | A revision letter that only changes some terms (and prices startup as an adder), contradictions between pages | 40/40, 46/46 | 40/43, 42/42: **wrong winner** (misread V-H's startup as excluded) |
+| 4 | Different equipment (UPS), a failed spec check, a hidden instruction aimed at AI, a near tie | 37/37, 37/37 | 38/40, 33/33: right decision, two terms misread |
 
-- Every quote in every output was found word for word in its bid. A quote that isn't found is never passed off as true: the finding is flagged for a person.
+- Flash: case 1 is from after the change to price missing items from the bids' own prices; cases 2–4 are from before it. None of the Flash runs includes the latest fixes (PDF tables read row by row, numbers must sit in an exactly copied quote, a currency check). All four need a Flash re-run on the current version once the free tier's 20 requests a day reset.
+- Groq is noticeably less reliable than Gemini on these cases: one wrong winner in four. Use it only when Gemini's daily limit is used up, and check its decisions.
+- Answers vary between runs of the same model. One Groq run of case 2 picked the wrong winner because PDF tables lost their columns; tables are now read row by row, and later runs got case 2's scope right. Report the worst of several runs, not the best.
+- Every quote in every output was found in its bid. The check ignores case and spacing and allows tiny wording differences (90% the same); a quote that carries a number must match exactly, and the number must be in it. A quote that isn't found is never passed off as true: the finding is flagged for a person.
 - In all four cases the top bids are closer together than the cost of the items they don't price, so the agent hands the decision to a person and drafts the vendor emails. The answer keys expect that.
-- Flash runs cost about $0.02–0.04 each at paid-tier prices ($0 on the free tier). Gemini Hydrogen also scored 100% on the earlier version but takes 3–4 minutes a case.
+- A run costs about $0.01–0.04 at paid-tier prices ($0 on the free tiers).
 - We wrote these cases while building the agent, so treat this as a practice score. The honest test is a case written by someone who hasn't seen the agent's instructions.
 
 ## Repo layout
@@ -100,13 +111,14 @@ Scored with `python -m agents.bid_leveler.eval data/bids/case_0*` against hand-w
 ```
 shared/
   schemas.py     shared JSON format (Evidence, Finding, AgentOutput) + build_output()
-  llm.py         ask(): one Gemini call returning a validated object, with cost and time
+  llm.py         ask(): one Gemini (or Groq) call returning a validated object, with cost and time
   documents.py   load(): reads PDF, CSV and text files as numbered pages
   proof.py       verify(): checks every quote exists in its document, flags the rest for a person
   highlight.py   makes PDF copies of cited documents with each verified quote highlighted
 agents/
   spec_compliance/agent.py
-  bid_leveler/agent.py   bid_leveler/eval.py (scores it against answer keys)
+  bid_leveler/agent.py   bid_leveler/eval.py (scores it against answer keys)   bid_leveler/report.py (visual report)
+  bid_leveler/demo.py    step-by-step walkthrough of one run, from input to output
   delivery_risk/agent.py
 data/            spec, datasheets, bids, schedule
 ```
@@ -133,7 +145,7 @@ Only public documents or files we write ourselves; no confidential client data. 
 
 ## Model and cost
 
-Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. The free tier allows only **20 requests per day per key for each model** (Hydrogen and Flash each have their own 20; a full bid leveler test of all 4 cases uses about 14). Flash is about 8 times faster. To use it, set `KAYA_MODEL=gemini-3.8-flash` in `.env`, or run one command with `KAYA_MODEL=gemini-3.8-flash python -m ...`. Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
+Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. The free tier allows only **20 requests per day per key for each model** (Hydrogen and Flash each have their own 20; a full bid leveler test of all 4 cases uses about 14). Flash is about 8 times faster. To use it, set `KAYA_MODEL=gemini-3.8-flash` in `.env`, or run one command with `KAYA_MODEL=gemini-3.8-flash python -m ...`. If both Gemini limits are used up, use Groq's free tier instead (1,000 requests a day): get a key at https://console.groq.com/keys, put it in `.env` as `GROQ_API_KEY=...`, and set `KAYA_MODEL=groq/openai/gpt-oss-120b`. It is less accurate than Gemini on our test cases (see Bid leveler accuracy), so check its decisions. Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
 
 ## Git workflow
 

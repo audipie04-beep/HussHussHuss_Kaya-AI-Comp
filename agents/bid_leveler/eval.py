@@ -104,5 +104,5 @@ if __name__ == "__main__":
     right, total = (sum(t[i] for t in totals.values()) for i in (0, 1))
     print(f"\nOverall: {right}/{total} checks right ({right / max(total, 1):.0%})")
     quotes = totals.get("quotes_verified", [0, 0])
-    print(f"Quotes found word for word in the bids: {quotes[0]}/{quotes[1]} "
+    print(f"Quotes found in the bids: {quotes[0]}/{quotes[1]} "
           f"(any that weren't were flagged for a person, never passed off as true)")

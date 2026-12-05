@@ -1,11 +1,20 @@
-"""One function to call Gemini and get back a validated Pydantic object, with cost and time."""
+"""One function to call an AI model and get back a validated Pydantic object, with cost and time.
 
+Gemini by default. Set KAYA_MODEL=groq/openai/gpt-oss-120b (and GROQ_API_KEY) to use Groq instead,
+for example when the Gemini free tier's daily limit is used up.
+"""
+
+import json
 import os
+import ssl
 import threading
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
+import certifi
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -13,14 +22,16 @@ from pydantic import BaseModel, ValidationError
 
 load_dotenv()
 
-# Both models are free on the Gemini free tier. Switch to gemini-3.8-flash if you hit rate limits.
+# All three are free (Gemini and Groq free tiers), each with its own daily limit.
 MODEL = os.getenv("KAYA_MODEL", "gemini-4-hydrogen")
+GROQ = "groq/"  # prefix that sends a model name to Groq
 
 # Paid-tier USD per million tokens (input, output). The free tier costs $0; we report what a
 # run would cost on the paid tier, because the challenge asks for cost per run.
 PRICES = {
     "gemini-4-hydrogen": (1.50, 7.50),
     "gemini-3.8-flash": (0.75, 3.75),
+    "groq/openai/gpt-oss-120b": (0.33, 0.71),
 }
 
 # JSON Schema keys Gemini accepts (from the google-genai SDK docs for response_json_schema).
@@ -73,9 +84,70 @@ def _get_client() -> genai.Client:
         return _client
 
 
+def _strict(schema):
+    """Groq strict mode: every object lists all its fields as required and allows no others."""
+    if isinstance(schema, list):
+        return [_strict(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {}
+    for key, value in schema.items():
+        if key == "default":
+            continue
+        out[key] = ({name: _strict(sub) for name, sub in value.items()} if key in ("properties", "$defs")
+                    else _strict(value))
+    if "properties" in out:
+        out["required"] = list(out["properties"])
+        out["additionalProperties"] = False
+    return out
+
+
+def _ask_groq(system: str, prompt: str, schema: type[T]) -> tuple[str, int, int]:
+    """One Groq chat call with a strict JSON schema. Retries rate limits (the free tier allows
+    8,000 tokens a minute), timeouts and server errors. Returns (reply, tokens in, tokens out)."""
+    body = json.dumps({
+        "model": MODEL[len(GROQ):],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": schema.__name__, "strict": True, "schema": _strict(schema.model_json_schema())}},
+    }).encode()
+    request = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", data=body, headers={
+        "Authorization": f"Bearer {os.environ['GROQ_API_KEY']}", "Content-Type": "application/json",
+        "User-Agent": "kaya-agent"})
+    for attempt in range(8):
+        try:
+            # certifi's certificates: some macOS Pythons can't verify HTTPS sites without them
+            with urllib.request.urlopen(request, timeout=150, context=ssl.create_default_context(
+                    cafile=certifi.where())) as response:
+                reply = json.load(response)
+            usage = reply.get("usage", {})
+            return (reply["choices"][0]["message"]["content"], usage.get("prompt_tokens", 0),
+                    usage.get("completion_tokens", 0))
+        except urllib.error.HTTPError as error:
+            if error.code != 429 and error.code < 500 or attempt == 7:
+                raise RuntimeError(f"Groq error {error.code}: {error.read().decode()[:500]}") from error
+            wait = float(error.headers.get("retry-after") or 5 * 2 ** attempt)
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt == 7 or isinstance(getattr(error, "reason", None), ssl.SSLError):
+                raise
+            wait = 5 * 2 ** attempt
+        time.sleep(min(wait, 60))
+    raise RuntimeError("unreachable")
+
+
 def ask(system: str, prompt: str, schema: type[T]) -> LLMResult[T]:
     """Send one prompt and return the reply parsed into `schema`."""
     start = time.perf_counter()
+    if MODEL.startswith(GROQ):
+        text, tokens_in, tokens_out = _ask_groq(system, prompt, schema)
+        try:
+            parsed = schema.model_validate_json(text)
+        except ValidationError as error:
+            raise RuntimeError(f"Reply did not match the expected schema: {error}") from error
+        price_in, price_out = PRICES.get(MODEL, (0.0, 0.0))
+        cost = (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+        return LLMResult(parsed, MODEL, cost, time.perf_counter() - start)
+
     response = _get_client().models.generate_content(
         model=MODEL,
         contents=prompt,
