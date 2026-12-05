@@ -191,3 +191,134 @@ def test_worst_risk_by_item_rolls_up_multiple_pos(tmp_path):
     orders = HDR + "P1,A,V1,2026-12-01,10,12\nP2,A,V2,2026-12-01,30,35\n"
     out, items = _run_text(tmp_path, S + "A,2027-03-01\n", orders)
     assert out.result.worst_risk_by_item == {"A": "high"}
+
+
+# ---- fixes: Excel blank rows, stray note lines, impossible or unreadable received dates ----
+def test_excel_blank_rows_are_skipped(tmp_path):
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-12-01,10,12\n,,,,,\n,,,,,\n")
+    assert [i.po_id for i in items] == ["P1"] and len(out.findings) == 1
+
+
+def test_a_note_line_does_not_crash_the_run(tmp_path):
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-12-01,10,12\nTotal spend\nP2,A\n")
+    assert {i.po_id: i.risk for i in items} == {"P1": "low", "Total spend": "unknown", "P2": "unknown"}
+
+
+@pytest.mark.parametrize("received,why", [("08/20/2026", "not readable"), ("2027-02-01", "after today"),
+                                          ("2026-05-01", "before the order date")])
+def test_bad_received_dates_ask_to_fix_the_data_not_to_chase_the_vendor(tmp_path, received, why):
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR_R + f"P1,A,V,2026-06-01,10,12,{received},\n", today=TODAY)
+    assert items[0].risk == "unknown" and items[0].action.startswith("Fix the input data")
+    assert why in out.findings[0].explanation and out.findings[0].needs_human
+
+
+def test_marked_delivered_without_a_date_asks_for_the_date(tmp_path):
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR_R + "P1,A,V,2026-06-01,10,12,,Delivered\n", today=TODAY)
+    assert items[0].risk == "unknown" and "received date" in items[0].action and "Chase" not in items[0].action
+
+
+# ---- bids from the bid leveler: arrival if ordered now, and is the leader one of the late ones? ----
+from agents.delivery_risk.agent import Bid
+
+NEED = "item_id,need_by_date\nSWGR,2027-07-10\n"
+ORDER = date(2026, 12, 5)  # +28 weeks = 2027-06-19, +30 = 2027-07-03, +32 = 2027-07-17
+
+
+def _bids(tmp_path, specs, need=NEED, **kw):
+    """specs: (vendor, min, max, price, verdict, quote or None to write the lead time line as the quote)."""
+    s = tmp_path / "s.csv"
+    s.write_text(need)
+    bids = []
+    for vendor, low, high, price, verdict, quote in specs:
+        line = quote or f"Lead time: {low} to {high} weeks after approved drawings."
+        path = tmp_path / f"{vendor}.txt"
+        path.write_text(f"Bid from {vendor}\nPrice ${price}\n{line}\n")
+        bids.append(Bid(vendor_id=vendor, path=str(path), lead_time_weeks_min=low, lead_time_weeks_max=high,
+                        lead_time_quote=line, leveled_price=price, spec_verdict=verdict))
+    out = run(Input(schedule_path=str(s), item_id="SWGR", bids=bids, order_date=ORDER, today=ORDER, **kw))
+    return out, {b.vendor_id: b for b in out.result.bids}, next((f for f in out.findings if f.topic == "delivery_choice"), None)
+
+
+def test_leader_late_but_a_rival_on_time_goes_to_a_person(tmp_path):
+    out, by, choice = _bids(tmp_path, [("V-C", 30, 32, 200000, "passes", None), ("V-B", 26, 28, 210000, "passes", None)])
+    assert by["V-C"].risk == "medium" and by["V-C"].days_late == 7 and by["V-B"].risk == "low"
+    assert out.result.leader_vendor_id == "V-C" and out.result.faster_alternatives == ["V-B"]
+    assert choice.status == "deviates" and choice.needs_human and "+5.0%" in choice.explanation
+    assert all(e.verified for f in out.findings for e in f.evidence)
+
+
+def test_leader_on_time_complies(tmp_path):
+    out, by, choice = _bids(tmp_path, [("V-C", 26, 28, 200000, "passes", None), ("V-B", 30, 32, 210000, "passes", None)])
+    assert choice.status == "complies" and not choice.needs_human and out.result.faster_alternatives == []
+
+
+def test_a_bid_that_fails_spec_is_never_the_faster_alternative(tmp_path):
+    out, by, choice = _bids(tmp_path, [("V-A", 20, 22, 150000, "fails", None), ("V-C", 30, 32, 200000, "needs_review", None)])
+    assert out.result.leader_vendor_id == "V-C"  # the cheapest that doesn't fail spec
+    assert by["V-A"].risk == "low" and out.result.faster_alternatives == []
+    assert "no bid that doesn't fail spec" not in choice.explanation  # only one contender: no list of late bids
+    assert choice.status == "deviates"
+
+
+def test_every_bid_late_says_so(tmp_path):
+    out, by, choice = _bids(tmp_path, [("V-C", 30, 32, 200000, "passes", None), ("V-B", 30, 34, 210000, "passes", None)],
+                            need="item_id,need_by_date\nSWGR,2027-03-01\n")
+    assert {v: b.risk for v, b in by.items()} == {"V-C": "high", "V-B": "high"}
+    assert "no bid that doesn't fail spec arrives safely" in choice.explanation and choice.needs_human
+
+
+def test_recommended_vendor_is_the_leader_even_if_not_cheapest(tmp_path):
+    out, by, choice = _bids(tmp_path, [("V-C", 26, 28, 200000, "passes", None), ("V-B", 30, 32, 190000, "passes", None)],
+                            recommended_vendor_id="V-C")
+    assert out.result.leader_vendor_id == "V-C" and "recommended" in choice.explanation
+
+
+def test_lead_time_from_approval_reports_the_room_left(tmp_path):
+    out, by, _ = _bids(tmp_path, [("V-B", 26, 28, 210000, "passes", None)])
+    assert by["V-B"].counts_from_approval and by["V-B"].approval_weeks_room == 3.0  # 2027-06-19 to 2027-07-10
+    out, by, _ = _bids(tmp_path, [("V-B", 26, 28, 210000, "passes", "Delivery 26 to 28 weeks ARO.")])
+    assert not by["V-B"].counts_from_approval and by["V-B"].approval_weeks_room is None
+
+
+def test_lead_time_in_days_counts_as_matching_its_quote(tmp_path):
+    out, by, _ = _bids(tmp_path, [("V-B", 26, 28, 210000, "passes", "Shipment 182 to 196 days ARO.")])
+    assert next(f for f in out.findings if f.topic == "V-B/delivery").status == "complies"
+
+
+def test_numbers_not_in_the_quote_go_to_a_person(tmp_path):
+    out, by, _ = _bids(tmp_path, [("V-B", 20, 22, 210000, "passes", "Lead time: 26 to 28 weeks ARO.")])
+    f = next(f for f in out.findings if f.topic == "V-B/delivery")
+    assert f.status == "unclear" and f.needs_human
+
+
+def test_bid_without_lead_time_is_unknown_and_named_in_the_comparison(tmp_path):
+    s = tmp_path / "s.csv"
+    s.write_text(NEED)
+    (tmp_path / "x.txt").write_text("Bid\nLead time: 30 to 32 weeks.\n")
+    (tmp_path / "y.txt").write_text("Bid with no lead time\n")
+    bids = [Bid(vendor_id="V-C", path=str(tmp_path / "x.txt"), lead_time_weeks_min=30, lead_time_weeks_max=32,
+                lead_time_quote="Lead time: 30 to 32 weeks.", leveled_price=1),
+            Bid(vendor_id="V-B", path=str(tmp_path / "y.txt"), leveled_price=2)]
+    out = run(Input(schedule_path=str(s), item_id="SWGR", bids=bids, order_date=ORDER, today=ORDER))
+    assert {b.vendor_id: b.risk for b in out.result.bids} == {"V-C": "medium", "V-B": "unknown"}
+    assert "V-B gave no usable lead time" in next(f for f in out.findings if f.topic == "delivery_choice").explanation
+
+
+def test_bids_only_run_has_no_purchase_order_noise(tmp_path):
+    out, _, _ = _bids(tmp_path, [("V-C", 26, 28, 200000, "passes", None)])
+    assert out.item_id == "SWGR" and out.result.items == []
+    assert not any("purchase order" in (f.found or "") for f in out.findings)
+
+
+def test_inputs_must_say_what_to_check():
+    with pytest.raises(ValueError, match="item_id"):
+        Input(schedule_path="s.csv", bids=[Bid(vendor_id="V", path="x.txt")])
+    with pytest.raises(ValueError, match="orders_path"):
+        Input(schedule_path="s.csv")
+
+
+def test_tight_but_not_late_asks_to_confirm_not_expedite(tmp_path):
+    # V-C's latest arrival 2027-07-03 is 7 days before need-by: tight, not late
+    out, by, choice = _bids(tmp_path, [("V-C", 28, 30, 200000, "passes", None), ("V-B", 30, 32, 210000, "passes", None)])
+    assert by["V-C"].risk == "medium" and by["V-C"].days_late == -7
+    assert "Confirm delivery dates" in choice.explanation and "Expedite" not in choice.explanation
