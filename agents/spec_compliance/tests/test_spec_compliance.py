@@ -657,6 +657,101 @@ class SpecComplianceTests(unittest.TestCase):
         self.assertEqual(covered[1].status, "unclear")
         self.assertTrue(covered[1].needs_human)
 
+    def test_unit_checker_safeguards(self) -> None:
+        from agents.spec_compliance.unit_checker import check_finding_units, compare_verified_quotes
+
+        # Clean unit conversions match accurately.
+        self.assertEqual(
+            compare_verified_quotes("system_voltage", ["480Y/277V"], ["0.48 kV"])[0],
+            "math_complies",
+        )
+        self.assertEqual(
+            compare_verified_quotes("short_circuit_rating", ["Minimum 65 kA"], ["65,000 A RMS"])[0],
+            "math_complies",
+        )
+        self.assertEqual(
+            compare_verified_quotes("warranty", ["5-year warranty"], ["60 months warranty"])[0],
+            "math_complies",
+        )
+        self.assertEqual(
+            compare_verified_quotes("warranty", ["5-year warranty"], ["36 months warranty"])[0],
+            "math_deviates",
+        )
+
+        # Safeguard 2: ambiguous or unitless quotes return "unclear", never guess.
+        self.assertEqual(
+            compare_verified_quotes("system_voltage", ["480 V"], ["208 V or 480 V"])[0],
+            "unclear",
+        )
+        self.assertEqual(
+            compare_verified_quotes("short_circuit_rating", ["65"], ["65"])[0],
+            "unclear",
+        )
+
+        # Safeguard 4: copper vs aluminum is text, not math -> untouched ("unclear").
+        self.assertEqual(
+            compare_verified_quotes("main_bus_material", ["copper bus bars"], ["aluminum bus bars"])[0],
+            "unclear",
+        )
+
+        # Safeguard 1 (flag-only, NEVER approve): AI wrongly marked 3-year vs 5-year as "complies".
+        f_bad_pass = Finding(
+            finding_id="F-101",
+            topic="warranty",
+            status="complies",
+            expected="5 years",
+            found="5 years",  # LLM lied in summary, but verified quote says 3-year!
+            explanation="Looks fine.",
+            confidence=0.95,
+            needs_human=False,
+            evidence=[
+                Evidence(doc_id="SPEC-01", file="spec.pdf", page=2, quote="minimum 5-year warranty", verified=True),
+                Evidence(doc_id="DS-VA-01", file="va.pdf", page=2, quote="3-year limited warranty", verified=True),
+            ],
+        )
+        flagged = check_finding_units(f_bad_pass, "SPEC-01", {"DS-VA-01"})
+        self.assertTrue(flagged)
+        self.assertTrue(f_bad_pass.needs_human)
+        self.assertLessEqual(f_bad_pass.confidence, 0.5)
+        self.assertIn("Unit check flag", f_bad_pass.explanation)
+
+        # Safeguard 1 (NEVER flips deviates -> complies): AI marked 65,000 A vs 65 kA as "deviates".
+        f_bad_fail = Finding(
+            finding_id="F-102",
+            topic="short_circuit_rating",
+            status="deviates",
+            expected="65 kA",
+            found="65,000 A",
+            explanation="Different units.",
+            confidence=0.9,
+            needs_human=False,
+            evidence=[
+                Evidence(doc_id="SPEC-01", file="spec.pdf", page=1, quote="Minimum 65 kA RMS", verified=True),
+                Evidence(doc_id="DS-VA-01", file="va.pdf", page=1, quote="65,000 A RMS symmetrical", verified=True),
+            ],
+        )
+        flagged2 = check_finding_units(f_bad_fail, "SPEC-01", {"DS-VA-01"})
+        self.assertTrue(flagged2)
+        self.assertEqual(f_bad_fail.status, "deviates")  # NEVER auto-flipped to complies!
+        self.assertTrue(f_bad_fail.needs_human)  # Escalated to a human instead!
+
+        # Safeguard 3: ignores unverified quotes.
+        f_unverified = Finding(
+            finding_id="F-103",
+            topic="warranty",
+            status="complies",
+            expected="5 years",
+            found="3 years",
+            explanation="Unverified.",
+            confidence=0.9,
+            needs_human=False,
+            evidence=[
+                Evidence(doc_id="SPEC-01", file="spec.pdf", page=2, quote="5-year warranty", verified=True),
+                Evidence(doc_id="DS-VA-01", file="va.pdf", page=2, quote="3-year warranty", verified=False),
+            ],
+        )
+        self.assertFalse(check_finding_units(f_unverified, "SPEC-01", {"DS-VA-01"}))
+
 
 if __name__ == "__main__":
     unittest.main()

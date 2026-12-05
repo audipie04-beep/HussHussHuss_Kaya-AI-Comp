@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from agents.spec_compliance.llm_client import ask_structured, combine_llm_results
 from agents.spec_compliance.pdf_tables import extract_page_tables
+from agents.spec_compliance.unit_checker import check_finding_units
 from agents.spec_compliance.visual_proof import VisualProofRef, render_visual_proofs
 from shared.documents import Document, load
 from shared.proof import quote_found, verify
@@ -289,7 +290,11 @@ def post_process_findings(
                 note = f" [Flagged: supplier wording is conditional ('{hit}') — verify inclusion]"
                 if note not in finding.explanation:
                     finding.explanation = finding.explanation.rstrip() + note
-        elif finding.status == "missing":
+
+        # Deterministic numeric/unit cross-checker (flag-only, verified quotes only, never approves).
+        check_finding_units(finding, spec_doc.doc_id, product_doc_ids)
+
+        if finding.status == "missing":
             if not spec_ev_ok:
                 finding.confidence = min(finding.confidence, 0.3)
                 finding.needs_human = True
