@@ -22,7 +22,7 @@ from agents.spec_compliance.pdf_tables import extract_page_tables
 from agents.spec_compliance.unit_checker import check_finding_units
 from agents.spec_compliance.visual_proof import VisualProofRef, render_visual_proofs
 from shared.documents import Document, load
-from shared.proof import quote_found, verify
+from shared.proof import _normalize, quote_found, verify
 from shared.schemas import AgentOutput, Evidence, Finding, build_output
 
 Priority = Literal["blocking", "important", "minor"]
@@ -86,6 +86,62 @@ CONDITIONAL_SUPPLIER_PHRASES = (
     "at additional cost",
     "available separately",
 )
+
+# Words too general to link a contradiction to a finding on their own ("bus" fits both bus material
+# and bus ampacity).
+GENERIC_TOPIC_WORDS = {"main", "bus", "rating", "ratings", "system", "type", "unit", "general", "product"}
+
+
+def _flat(text: str) -> str:
+    """Normalized like shared.proof (case, spacing, quote marks, dashes), without thousands commas."""
+    return " ".join(_normalize(text).replace(",", "").split())
+
+
+def _exact_page(quote: str, doc: Document, cited: int | None) -> int | None:
+    """Page where the quote appears exactly (after normalizing), cited page first; None if nowhere."""
+    order = sorted(range(1, len(doc.pages) + 1), key=lambda n: n != cited)
+    return next((n for n in order if _flat(quote) in _flat(doc.pages[n - 1])), None)
+
+
+def _verify_strict(findings: list[Finding], docs_by_id: dict[str, Document]) -> list[Finding]:
+    """shared.proof.verify, plus: a quote containing a number must be copied exactly.
+
+    verify() accepts quotes that are 90% the same as the page, so "65 kA RMS symmetrical at 480V AC."
+    passes against a page that says "42 kA ...", and "5-year ... warranty" against "3-year ...".
+    """
+    checked = verify(findings, docs_by_id)
+    for finding in checked:
+        for ev in finding.evidence:
+            if ev.verified and re.search(r"\d", ev.quote):
+                page = _exact_page(ev.quote, docs_by_id[ev.doc_id], ev.page)
+                ev.verified, ev.page = page is not None, page or ev.page
+        if any(not ev.verified for ev in finding.evidence):
+            finding.confidence = min(finding.confidence, 0.3)
+            finding.needs_human = True
+    return checked
+
+
+def _source_lines(ev: Evidence, docs_by_id: dict[str, Document]) -> str:
+    """The full lines a verified quote comes from, so a quote can't leave out the "optional" half
+    of its line ("Digital meter included; Modbus TCP/IP available via optional module")."""
+    doc = docs_by_id.get(ev.doc_id)
+    if doc is None or not ev.page or ev.page > len(doc.pages):
+        return ev.quote
+    q = _normalize(ev.quote)
+    lines = [_normalize(line) for line in doc.pages[ev.page - 1].splitlines()]
+    hits = [line for line in lines if line and (q in line or (len(line) >= 12 and line in q))]
+    return " ".join(hits) or ev.quote
+
+
+def _topic_words(topic: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", topic.lower()) if w}
+
+
+def _topics_match(a: str, b: str) -> bool:
+    """Same topic, or one topic's words are all in the other and include a specific word."""
+    wa, wb = _topic_words(a), _topic_words(b)
+    small, big = sorted((wa, wb), key=len)
+    return wa == wb or (small <= big and bool(small - GENERIC_TOPIC_WORDS))
 
 
 class Input(BaseModel):
@@ -206,23 +262,33 @@ Repair rules:
 4. If you genuinely cannot find supporting text in the supplier documents, DO NOT invent a quote: change `status` to "missing" (with `found: null` and spec quote only) or "unclear" (with `needs_human: true` and confidence <= 0.5)."""
 
 
+def _has_word(words: set[str], keys: tuple[str, ...]) -> bool:
+    """A word equals a key, or starts with a key longer than 3 letters ("interrupting", "breakers")."""
+    return any(w == k or (len(k) > 3 and w.startswith(k)) for w in words for k in keys)
+
+
 def _classify_priority(topic: str) -> Priority:
+    # Whole words, not substrings: "ul" was matching "insulation" and "modular".
     norm = topic.strip().lower().replace("-", "_").replace(" ", "_")
-    if norm in BLOCKING_TOPICS or any(key in norm for key in ("voltage", "bus", "aic", "sccr", "short_circuit", "interrupt", "ul", "ansi", "nema", "enclosure", "breaker", "warranty")):
+    words = _topic_words(norm)
+    if norm in BLOCKING_TOPICS or _has_word(words, ("voltage", "bus", "aic", "sccr", "short", "interrupt", "ul", "ansi", "nema", "enclosure", "breaker", "warranty", "seismic")):
         return "blocking"
-    if norm in IMPORTANT_TOPICS or any(key in norm for key in ("meter", "comm", "arc", "trip", "ground", "test", "seismic", "lead")):
+    if norm in IMPORTANT_TOPICS or _has_word(words, ("meter", "metering", "comm", "communications", "arc", "trip", "ground", "test", "testing", "lead")):
         return "important"
     return "minor"
 
 
-def _draft_gap_question(finding: Finding) -> str:
+def _draft_gap_question(finding: Finding, spec_doc_id: str) -> str:
+    """A question for the vendor. It quotes only verified text from the documents, never the
+    model's own summary (`found` / `expected`), so the vendor is never told it said something it didn't."""
     label = finding.topic.replace("_", " ")
+    spec_q = next((ev for ev in finding.evidence if ev.verified and ev.doc_id == spec_doc_id), None)
+    supp_q = next((ev for ev in finding.evidence if ev.verified and ev.doc_id != spec_doc_id), None)
+    requires = f' The spec requires: "{spec_q.quote}"' if spec_q else ""
     if finding.status == "missing":
-        expected = f" (spec requires: {finding.expected})" if finding.expected else ""
-        return f"Please confirm your product's {label}{expected} and provide supporting datasheet documentation."
-    found_note = f" (submittal states: '{finding.found}')" if finding.found else ""
-    expected_note = f" against the spec requirement ({finding.expected})" if finding.expected else ""
-    return f"Please clarify {label}{found_note}{expected_note} so we can confirm compliance."
+        return f"Please confirm your product's {label} and provide supporting datasheet documentation.{requires}"
+    states = f' Your submittal states: "{supp_q.quote}" ({supp_q.file} p.{supp_q.page}).' if supp_q else ""
+    return f"Please clarify your product's {label} so we can confirm compliance.{states}{requires}"
 
 
 def post_process_findings(
@@ -234,7 +300,7 @@ def post_process_findings(
     docs_by_id = {d.doc_id: d for d in [spec_doc, *product_docs]}
     product_doc_ids = {d.doc_id for d in product_docs}
 
-    verified = verify(findings, docs_by_id)
+    verified = _verify_strict(findings, docs_by_id)
 
     seen_ids: set[str] = set()
     for idx, finding in enumerate(verified, start=1):
@@ -277,7 +343,8 @@ def post_process_findings(
             ).lower()
             supplier_text = " ".join(
                 [finding.found or ""]
-                + [ev.quote for ev in finding.evidence if ev.doc_id in product_doc_ids]
+                + [_source_lines(ev, docs_by_id) if ev.verified else ev.quote
+                   for ev in finding.evidence if ev.doc_id in product_doc_ids]
             ).lower()
             hit = next(
                 (p for p in CONDITIONAL_SUPPLIER_PHRASES if p in supplier_text and p not in spec_text),
@@ -314,6 +381,11 @@ def _verify_single_evidence(ev: Evidence, docs_by_id: dict[str, Document]) -> bo
         candidates.insert(0, ev.page)
     for number in candidates:
         if quote_found(ev.quote, doc.pages[number - 1]):
+            if re.search(r"\d", ev.quote):  # numbers must be copied exactly (see _verify_strict)
+                page = _exact_page(ev.quote, doc, number)
+                if page is None:
+                    return False
+                number = page
             ev.verified, ev.page = True, number
             return True
     return False
@@ -350,23 +422,18 @@ def apply_contradictions(
     if not contradictions:
         return findings
 
-    def _norm(s: str) -> str:
-        return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
-
     for c in contradictions:
         if not c.verified:
             continue
-        c_topic = _norm(c.topic)
         for f in findings:
-            f_topic = _norm(f.topic)
-            if f_topic == c_topic or c_topic in f_topic or f_topic in c_topic:
+            if _topics_match(c.topic, f.topic):
                 f.status = "unclear"
                 f.needs_human = True
                 f.confidence = min(f.confidence, 0.5)
                 note = (
                     f" [Supplier contradiction {c.contradiction_id}: "
-                    f"'{c.claim_a}' ({c.evidence_a.doc_id} p.{c.evidence_a.page}) vs "
-                    f"'{c.claim_b}' ({c.evidence_b.doc_id} p.{c.evidence_b.page})]"
+                    f"\"{c.evidence_a.quote}\" ({c.evidence_a.doc_id} p.{c.evidence_a.page}) vs "
+                    f"\"{c.evidence_b.quote}\" ({c.evidence_b.doc_id} p.{c.evidence_b.page})]"
                 )
                 if note not in f.explanation:
                     f.explanation = f.explanation.rstrip() + note
@@ -484,7 +551,7 @@ def build_gaps(
                 expected=finding.expected,
                 found=finding.found,
                 priority=_classify_priority(finding.topic),
-                question=_draft_gap_question(finding),
+                question=_draft_gap_question(finding, spec_doc_id),
                 spec_evidence=spec_evidence,
             )
         )
@@ -501,13 +568,13 @@ def build_gaps(
                 topic=c.topic,
                 status="unclear",
                 expected=None,
-                found=f"{c.claim_a} vs {c.claim_b}",
+                found=f"{c.evidence_a.quote} vs {c.evidence_b.quote}",
                 priority="blocking",
                 question=(
-                    f"Your documents contain conflicting claims on {c.topic.replace('_', ' ')}: "
-                    f"'{c.claim_a}' ({c.evidence_a.file} p.{c.evidence_a.page}) vs "
-                    f"'{c.claim_b}' ({c.evidence_b.file} p.{c.evidence_b.page}). "
-                    f"Please confirm in writing which value applies to this quote."
+                    f"Your documents contain conflicting statements on {c.topic.replace('_', ' ')}: "
+                    f"\"{c.evidence_a.quote}\" ({c.evidence_a.file} p.{c.evidence_a.page}) vs "
+                    f"\"{c.evidence_b.quote}\" ({c.evidence_b.file} p.{c.evidence_b.page}). "
+                    f"Please confirm in writing which applies to this quote."
                 ),
                 spec_evidence=[c.evidence_a, c.evidence_b],
             )
@@ -534,12 +601,15 @@ def compute_verdict(
     )
     if not findings:
         return counts, "needs_review", "No requirements were evaluated; manual review required." + contradiction_note
-    if counts["deviates"]:
-        deviated = ", ".join(f.topic for f in findings if f.status == "deviates")
+    # Only a confirmed deviation fails a vendor: one a person doesn't need to check (verified quotes
+    # on both sides, confidence at or above the threshold, no unit-check flag). A doubtful one means review.
+    confirmed = [f for f in findings if f.status == "deviates" and not f.needs_human]
+    if confirmed:
+        deviated = ", ".join(f.topic for f in confirmed)
         return (
             counts,
             "fails",
-            f"Fails spec on {counts['deviates']} requirement(s): {deviated}. "
+            f"Fails spec on {len(confirmed)} requirement(s): {deviated}. "
             f"({counts['complies']} complies, {counts['missing']} missing, {counts['unclear']} unclear.)"
             + contradiction_note,
         )
@@ -550,7 +620,7 @@ def compute_verdict(
         return (
             counts,
             "needs_review",
-            f"No deviations found, but needs review on: {flagged_topics or 'contradictions'}. "
+            f"No confirmed deviations, but needs review on: {flagged_topics or 'contradictions'}. "
             f"({counts['complies']} complies, {counts['missing']} missing, {counts['unclear']} unclear.)"
             + contradiction_note,
         )
@@ -648,16 +718,18 @@ def _ensure_all_requirements_covered(
     def _norm(s: str) -> str:
         return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
 
+    # Loose matching hid skipped requirements: a finding named "breaker" counted as checking
+    # "main_breaker_trip_unit". Now a requirement is covered only by a finding with the same topic,
+    # or one that cites the same spec line.
     covered_topics = {_norm(f.topic) for f in findings}
-    covered_quotes = {f.expected.lower() for f in findings if f.expected}
+    cited = [_normalize(ev.quote) for f in findings for ev in f.evidence if ev.doc_id == spec_doc.doc_id]
     out = list(findings)
 
     for req in requirements:
-        r_topic = _norm(req.topic)
-        already = any(
-            r_topic == ft or r_topic in ft or ft in r_topic
-            for ft in covered_topics
-        ) or any(req.expected.lower() in q for q in covered_quotes)
+        line = _normalize(req.spec_quote)
+        already = _norm(req.topic) in covered_topics or any(
+            c and line and (line in c or (len(c) >= 15 and c in line)) for c in cited
+        )
         if not already:
             out.append(
                 Finding(
@@ -714,7 +786,7 @@ def _run_two_pass(
         f"The first document ({spec_doc.doc_id}) is the project specification. "
         f"The remaining document(s) are supplier product submittals/datasheets for item {item_id}.\n\n"
         f"Evaluate EVERY requirement in the checklist below (produce one Finding per requirement, "
-        f"using sequential finding_ids F-001, F-002, ...):\n{checklist}"
+        f"using sequential finding_ids F-001, F-002, ..., and each requirement's topic exactly as written):\n{checklist}"
     )
     pass2 = ask_structured(SYSTEM, eval_prompt, Reply)
     pass2.parsed.findings = _ensure_all_requirements_covered(

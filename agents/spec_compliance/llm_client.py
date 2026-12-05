@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import time
+import urllib.error
+import urllib.request
 from typing import TypeVar
 
-import httpx
 from pydantic import BaseModel
 
 from shared.llm import LLMResult, ask as shared_ask
@@ -27,10 +29,19 @@ GEMINI_PRICES: dict[str, tuple[float, float]] = {
 }
 
 GROQ_PRICES: dict[str, tuple[float, float]] = {
-    "openai/gpt-oss-120b": (0.15, 0.75),
+    "openai/gpt-oss-120b": (0.33, 0.71),  # Groq's published paid-tier price, as used in shared/llm.py
     "openai/gpt-oss-20b": (0.10, 0.50),
     "qwen/qwen3.8-27b": (0.20, 0.60),
 }
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """certifi's certificates when installed: some macOS Pythons can't verify HTTPS without them."""
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 def _select_provider() -> str:
@@ -56,7 +67,9 @@ def _ask_gemini(system: str, prompt: str, schema: type[T], max_tokens: int) -> L
             "Run: pip install google-genai"
         ) from exc
 
-    model = os.getenv("KAYA_GEMINI_MODEL", "gemini-2.5-flash")
+    # The team picks the Gemini model with KAYA_MODEL (README); KAYA_GEMINI_MODEL still overrides it.
+    team_model = os.getenv("KAYA_MODEL", "")
+    model = os.getenv("KAYA_GEMINI_MODEL") or (team_model if team_model.startswith("gemini") else "gemini-2.5-flash")
     client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
     start = time.perf_counter()
     response = client.models.generate_content(
@@ -113,30 +126,29 @@ def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLM
     if "gpt-oss" in model:
         payload["reasoning_effort"] = "low"
 
+    # Standard library only: `httpx` isn't in requirements.txt (the SDKs now ship `httpx2`),
+    # so importing it crashed the agent on a fresh install.
+    request = urllib.request.Request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        data=json.dumps(payload).encode(),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": "kaya-agent"},
+    )
     start = time.perf_counter()
-    resp: httpx.Response | None = None
+    data: dict | None = None
     for attempt in range(4):
-        with httpx.Client(timeout=120.0) as client:
-            resp = client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-        if resp.status_code != 429 or attempt == 3:
+        try:
+            with urllib.request.urlopen(request, timeout=120, context=_ssl_context()) as response:
+                data = json.load(response)
             break
-        retry_after = resp.headers.get("retry-after")
-        wait_s = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else 20.0
-        time.sleep(min(max(wait_s, 2.0), 45.0))
+        except urllib.error.HTTPError as error:
+            if (error.code != 429 and error.code < 500) or attempt == 3:
+                raise RuntimeError(f"Groq API error {error.code}: {error.read().decode()[:500]}") from error
+            retry_after = error.headers.get("retry-after")
+            wait_s = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else 20.0
+            time.sleep(min(max(wait_s, 2.0), 45.0))
 
     elapsed = time.perf_counter() - start
-    assert resp is not None
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Groq API error {resp.status_code}: {resp.text[:500]}")
-
-    data = resp.json()
+    assert data is not None
     content = data["choices"][0]["message"]["content"]
     try:
         parsed = schema.model_validate_json(content)
@@ -166,7 +178,8 @@ def ask_structured(system: str, prompt: str, schema: type[T], max_tokens: int = 
         return _ask_groq(system, prompt, schema, max_tokens)
     if provider == "gemini":
         return _ask_gemini(system, prompt, schema, max_tokens)
-    return shared_ask(system, prompt, schema, max_tokens=max_tokens)
+    # shared.llm.ask on main takes no max_tokens argument; passing it crashed after merging.
+    return shared_ask(system, prompt, schema)
 
 
 def combine_llm_results(results: list[LLMResult], final_parsed: T) -> LLMResult[T]:

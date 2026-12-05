@@ -753,5 +753,57 @@ class SpecComplianceTests(unittest.TestCase):
         self.assertFalse(check_finding_units(f_unverified, "SPEC-01", {"DS-VA-01"}))
 
 
+    # --- Traps added in review: wrong model answers must never pass, fail a vendor, or reach a vendor email.
+
+    def _finding(self, topic: str, status: str, spec_quote: str, supplier_quote: str | None, **kw) -> Finding:
+        evidence = [Evidence(doc_id="SPEC-01", file="SPEC-01.pdf", page=1, quote=spec_quote)]
+        if supplier_quote:
+            evidence.append(Evidence(doc_id="DS-VA-01", file="DS-VA-01.pdf", page=1, quote=supplier_quote))
+        return Finding(finding_id="F-001", topic=topic, status=status, explanation="model says so",
+                       confidence=0.95, needs_human=False, evidence=evidence, **kw)
+
+    def test_changed_number_in_quote_is_not_verified(self) -> None:
+        # The datasheet says 42 kA; the model quotes "65 kA". A 90%-similar match must not count.
+        vendor = _make_pdf(self.root / "DS-VA-01.pdf", ["Short-Circuit Rating: 42 kA RMS symmetrical at 480V.\n"])
+        f = self._finding("short_circuit_rating", "complies", "Minimum 65 kA RMS symmetrical at 480V.",
+                          "65 kA RMS symmetrical at 480V.")
+        processed = post_process_findings([f], load(self.spec_pdf), [load(vendor)])
+        self.assertFalse(processed[0].evidence[1].verified)
+        self.assertTrue(processed[0].needs_human)
+        self.assertEqual(compute_verdict(processed)[1], "needs_review")
+
+    def test_unverified_deviation_does_not_fail_vendor(self) -> None:
+        f = self._finding("main_bus_material", "deviates", "2000A continuous, silver-plated copper bus bars.",
+                          "Main Bus: 2000A continuous, tin-plated copper-clad bus bars.")
+        processed = post_process_findings([f], load(self.spec_pdf), [load(self.vendor_a_pdf)])
+        self.assertTrue(processed[0].needs_human)
+        self.assertEqual(compute_verdict(processed)[1], "needs_review")
+
+    def test_conditional_word_elsewhere_on_quoted_line_is_caught(self) -> None:
+        vendor = _make_pdf(self.root / "DS-VA-01.pdf", [
+            "Communications: Digital meter included; Modbus TCP/IP available via optional module.\n"])
+        f = self._finding("metering", "complies", "SECTION 26 23 00 - LOW-VOLTAGE SWITCHGEAR (SWGR-480V-01)",
+                          "Communications: Digital meter included;")
+        processed = post_process_findings([f], load(self.spec_pdf), [load(vendor)])
+        self.assertEqual(processed[0].status, "unclear")
+
+    def test_loosely_named_finding_does_not_hide_skipped_requirement(self) -> None:
+        from agents.spec_compliance.agent import _ensure_all_requirements_covered
+
+        req = SpecRequirement(req_id="R-001", topic="main_breaker_trip_unit", expected="LSIG trip unit",
+                              spec_page=2, spec_quote="Energy-reducing maintenance switch (ERMS) required on main breaker.")
+        breaker = Finding(finding_id="F-001", topic="breaker", status="complies", explanation="UL 1066",
+                          confidence=0.9, evidence=[])
+        covered = _ensure_all_requirements_covered([req], [breaker], load(self.spec_pdf))
+        self.assertEqual([f.topic for f in covered], ["breaker", "main_breaker_trip_unit"])
+
+    def test_vendor_question_quotes_only_verified_text(self) -> None:
+        f = self._finding("warranty", "unclear", "Manufacturer shall provide a minimum 5-year parts and labor warranty.",
+                          None, found="2-year warranty, labor excluded")
+        processed = post_process_findings([f], load(self.spec_pdf), [load(self.vendor_a_pdf)])
+        question = build_gaps(processed, "V-A", "SPEC-01")[0].question
+        self.assertNotIn("2-year", question)
+        self.assertIn("minimum 5-year parts and labor warranty", question)
+
 if __name__ == "__main__":
     unittest.main()
