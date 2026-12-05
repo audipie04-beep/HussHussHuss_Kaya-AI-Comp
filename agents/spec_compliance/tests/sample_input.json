@@ -1,0 +1,11 @@
+{
+  "project_id": "alpha",
+  "item_id": "SWGR-480V-01",
+  "vendor_id": "V-A",
+  "spec_path": "data/spec/spec.pdf",
+  "product_paths": [
+    "data/datasheets/vendor_a.pdf"
+  ],
+  "two_pass": true,
+  "highlight_dir": "output/proofs/vendor_a"
+}
