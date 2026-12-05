@@ -34,13 +34,14 @@ class Quantity:
 
 # Clean, unambiguous unit patterns only.
 _PATTERNS: list[tuple[Dimension, str, float, re.Pattern[str]]] = [
-    # Standard 3-phase wye notation e.g. "480Y/277V" -> 480 V line-to-line
-    ("voltage", "V", 1.0, re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*Y\s*/\s*\d+(?:\.\d+)?\s*V(?:AC)?\b", re.IGNORECASE)),
+    # 3-phase notation "480Y/277V", "480/277V" or "277/480 VAC" -> the larger number (line-to-line).
+    # Without the Y, "480/277V" used to be read as 277 V and flagged a compliant vendor.
+    ("voltage", "V", 1.0, re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*Y?\s*/\s*(\d+(?:\.\d+)?)\s*V(?:AC)?\b", re.IGNORECASE)),
     ("voltage", "V", 1000.0, re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*kV(?:AC)?\b", re.IGNORECASE)),
     ("voltage", "V", 1.0, re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*V(?:AC)?\b", re.IGNORECASE)),
     # Current / interrupting capacity: kA / kAIC / A / AIC
     ("current", "A", 1000.0, re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*kA(?:IC)?\b", re.IGNORECASE)),
-    ("current", "A", 1.0, re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*A(?:IC)?\b", re.IGNORECASE)),
+    ("current", "A", 1.0, re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*A(?:IC|mps?)?\b", re.IGNORECASE)),
     # Duration / warranty: years / months (supports "5-year", "5 years", "60 months", "36-month")
     ("duration", "months", 12.0, re.compile(r"\b(\d+(?:\.\d+)?)\s*[-\s]?(?:years?|yrs?)\b", re.IGNORECASE)),
     ("duration", "months", 1.0, re.compile(r"\b(\d+(?:\.\d+)?)\s*[-\s]?(?:months?|mos?)\b", re.IGNORECASE)),
@@ -61,9 +62,9 @@ def _extract_quantities(quote: str) -> dict[Dimension, list[Quantity]]:
 
     for dim, base_unit, mult, pattern in _PATTERNS:
         for match in pattern.finditer(masked):
-            num_str = match.group(1).replace(",", "")
+            numbers = [g.replace(",", "") for g in match.groups() if g]
             try:
-                val = float(num_str) * mult
+                val = max(float(n) for n in numbers) * mult
             except ValueError:
                 continue
             qty = Quantity(dimension=dim, value=val, base_unit=base_unit, raw=match.group(0))
@@ -102,7 +103,9 @@ def _infer_dimension(topic: str, spec_quotes: list[str], supplier_quotes: list[s
         return "frequency"
     if any(k in low for k in ("warrant", "valid", "duration", "year", "month")):
         return "duration"
-    if any(k in low for k in ("amp", "bus_rat", "current", "short_circuit", "aic", "sccr", "interrupt", "fault")):
+    # "fault" only for fault current, not ground-fault protection (a pickup setting, not a rating).
+    if any(k in low for k in ("amp", "bus_rat", "current", "short_circuit", "aic", "sccr", "interrupt")) or (
+            "fault" in low and "ground" not in low):
         return "current"
 
     # Fallback: only if BOTH spec and supplier quotes share exactly one common dimension.
@@ -123,6 +126,13 @@ def compare_verified_quotes(
 
     Returns (verdict, detail_note). Never guesses on ambiguous/unparsed units.
     """
+    # Everything here is a minimum or an exact match. A maximum ("lead time shall not exceed 6 months",
+    # "maximum 1200A") would be checked backwards, so leave it to the model and a person.
+    spec_low = " ".join(spec_quotes).lower()
+    if re.search(r"\b(?:max(?:imum)?|not (?:to )?exceed|no more than|or less|at most)\b", spec_low) or any(
+            k in topic.lower() for k in ("lead", "delivery", "schedule")):
+        return "unclear", ""
+
     dim = _infer_dimension(topic, spec_quotes, supplier_quotes)
     if dim is None:
         return "unclear", ""

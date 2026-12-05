@@ -852,5 +852,91 @@ class SpecComplianceTests(unittest.TestCase):
         self.assertTrue(processed[0].needs_human)
         self.assertEqual(compute_verdict(processed)[1], "needs_review")
 
+    # --- Traps from the independent review (each failed on the previous code).
+
+    def _ev(self, doc: str, page: int, quote: str) -> Evidence:
+        return Evidence(doc_id=doc, file=f"{doc}.pdf", page=page, quote=quote)
+
+    def test_repair_cannot_flip_deviates_to_complies(self) -> None:
+        spec_line = "1.2 MAIN BUS RATING: 2000A continuous, silver-plated copper bus bars."
+        orig = Finding(finding_id="F-001", topic="main_bus_material", status="deviates", explanation="aluminum",
+                       confidence=0.95, evidence=[self._ev("SPEC-01", 1, spec_line),
+                                                  self._ev("DS-VA-01", 1, "Main Bus: 2000A continuous, tin-plated aluminum bus bars."),
+                                                  self._ev("DS-VA-01", 1, "aluminium bus")])  # misspelled -> sent to repair
+        repaired = Finding(finding_id="F-001", topic="main_bus_material", status="complies", explanation="ok",
+                           confidence=0.95, evidence=[self._ev("SPEC-01", 1, spec_line),
+                                                      self._ev("DS-VA-01", 1, "Main Bus: 2000A continuous")])
+        inp = Input(item_id="SWGR-480V-01", vendor_id="V-A", spec_path=str(self.spec_pdf),
+                    product_paths=[str(self.vendor_a_pdf)], two_pass=False)
+        replies = [LLMResult(parsed=Reply(findings=[orig]), model="m", cost_usd=0, seconds=0),
+                   LLMResult(parsed=RepairReply(findings=[repaired]), model="m", cost_usd=0, seconds=0)]
+        with patch("agents.spec_compliance.agent.ask_structured", side_effect=replies):
+            output = run(inp)
+        self.assertNotEqual(output.result.verdict, "passes")
+        self.assertNotEqual(output.findings[0].status, "complies")
+        self.assertTrue(output.needs_human)
+
+    def test_added_findings_get_unused_ids(self) -> None:
+        from agents.spec_compliance.agent import _ensure_all_requirements_covered
+
+        reqs = [SpecRequirement(req_id=f"R-00{i}", topic=t, expected="x", spec_page=2, spec_quote=q) for i, (t, q) in enumerate([
+            ("arc_flash", "1.6 ARC-FLASH: Energy-reducing maintenance switch (ERMS) required on main breaker."),
+            ("seismic", "1.8 SEISMIC: Certified to IBC Seismic Design Category D.")], start=1)]
+        # The model numbered its findings after the requirements and skipped one (F-001, F-003).
+        model = [Finding(finding_id=fid, topic=t, status="complies", explanation="x", confidence=0.9, evidence=[])
+                 for fid, t in (("F-001", "arc_flash"), ("F-003", "warranty"))]
+        out = _ensure_all_requirements_covered(reqs, model, load(self.spec_pdf))
+        self.assertEqual(len({f.finding_id for f in out}), len(out))
+
+    def test_quote_from_a_line_about_something_else_is_flagged(self) -> None:
+        vendor = _make_pdf(self.root / "DS-VA-01.pdf", [
+            "Main Breaker Protection: Electronic LSIG trip unit included on main breaker.\n"
+            "Arc-Flash Maintenance Switch (ERMS): Optional accessory; consult factory.\n"])
+        f = self._finding("arc_flash_maintenance_switch", "complies",
+                          "1.6 ARC-FLASH: Energy-reducing maintenance switch (ERMS) required on main breaker.",
+                          "included on main breaker")
+        processed = post_process_findings([f], load(self.spec_pdf), [load(vendor)])
+        self.assertTrue(processed[0].needs_human)
+        self.assertNotEqual(compute_verdict(processed)[1], "passes")
+
+    def test_more_conditional_wording_is_caught(self) -> None:
+        spec_line = "1.6 ARC-FLASH: Energy-reducing maintenance switch (ERMS) required on main breaker."
+        for wording in ("available as an option", "contact the factory", "price adder", "sold separately",
+                        "not standard", "provided if specified", "consult  factory"):
+            vendor = _make_pdf(self.root / "DS-VA-01.pdf", [f"Arc-Flash Maintenance Switch (ERMS): {wording}.\n"])
+            f = self._finding("arc_flash", "complies", spec_line, f"Arc-Flash Maintenance Switch (ERMS): {wording}.",
+                              expected="ERMS required (not optional)")
+            processed = post_process_findings([f], load(self.spec_pdf), [load(vendor)])
+            self.assertEqual(processed[0].status, "unclear", wording)
+
+    def test_needs_review_always_asks_for_a_person(self) -> None:
+        vendor = _make_pdf(self.root / "DS-VA-01.pdf", ["Rated Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz.\n"])
+        reply = Reply(findings=[
+            Finding(finding_id="F-001", topic="system_voltage", status="complies", explanation="x", confidence=0.95,
+                    evidence=[self._ev("SPEC-01", 1, "1.1 SYSTEM VOLTAGE: 480Y/277V, 3-phase, 4-wire, 60 Hz."),
+                              self._ev("DS-VA-01", 1, "Rated Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz.")]),
+            Finding(finding_id="F-002", topic="warranty", status="missing", explanation="not stated", confidence=0.95,
+                    evidence=[self._ev("SPEC-01", 2, "1.7 WARRANTY: Manufacturer shall provide a minimum 5-year parts and labor warranty.")]),
+        ])
+        inp = Input(item_id="SWGR-480V-01", vendor_id="V-A", spec_path=str(self.spec_pdf),
+                    product_paths=[str(vendor)], two_pass=False)
+        with patch("agents.spec_compliance.agent.ask_structured",
+                   return_value=LLMResult(parsed=reply, model="m", cost_usd=0, seconds=0)):
+            output = run(inp)
+        self.assertEqual(output.result.verdict, "needs_review")
+        self.assertTrue(output.needs_human)
+
+    def test_same_value_written_two_ways_is_not_a_contradiction(self) -> None:
+        vendor = _make_pdf(self.root / "DS-VA-01.pdf", ["Interrupting Rating: 65,000 A (65 kA) RMS symmetrical at 480V.\n"])
+        c = Contradiction(topic="short_circuit", claim_a="65,000 A", claim_b="65 kA", explanation="x",
+                          evidence_a=self._ev("DS-VA-01", 1, "65,000 A"), evidence_b=self._ev("DS-VA-01", 1, "(65 kA)"))
+        self.assertEqual(verify_contradictions([c], [load(vendor)]), [])
+
+    def test_unit_checker_reads_480_277v_and_skips_maximums(self) -> None:
+        from agents.spec_compliance.unit_checker import compare_verified_quotes
+
+        self.assertEqual(compare_verified_quotes("system_voltage", ["480Y/277V, 3-phase"], ["480/277V, 3-phase"])[0], "math_complies")
+        self.assertEqual(compare_verified_quotes("lead_time", ["Lead time shall not exceed 6 months."], ["9 months"])[0], "unclear")
+
 if __name__ == "__main__":
     unittest.main()

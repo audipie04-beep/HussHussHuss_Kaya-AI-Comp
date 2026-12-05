@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from agents.spec_compliance.llm_client import ask_structured, combine_llm_results
 from agents.spec_compliance.pdf_tables import extract_page_tables
-from agents.spec_compliance.unit_checker import check_finding_units
+from agents.spec_compliance.unit_checker import _extract_quantities, check_finding_units
 from agents.spec_compliance.visual_proof import VisualProofRef, render_visual_proofs
 from shared.documents import Document, load
 from shared.proof import _normalize, quote_found, verify
@@ -86,6 +86,13 @@ CONDITIONAL_SUPPLIER_PHRASES = (
     "at additional cost",
     "available separately",
 )
+# The same idea as whole-word patterns, so common variants are caught too ("available as an option",
+# "contact the factory", "price adder", "sold separately", "not standard", "provided if specified").
+CONDITIONAL_PATTERNS = [re.compile(p) for p in (
+    r"\boptional\b", r"\boptions?\b", r"\b(?:consult|contact)(?: the)? factory\b", r"\b(?:up)?on request\b",
+    r"\bby others\b", r"\bnot included\b", r"\bexcluded\b", r"\bextra cost\b", r"\badditional (?:cost|charge)\b",
+    r"\b(?:price )?adder\b", r"\b(?:available|sold) separately\b", r"\bnot standard\b", r"\bif specified\b",
+)]
 
 # Words too general to link a contradiction to a finding on their own ("bus" fits both bus material
 # and bus ampacity).
@@ -131,6 +138,35 @@ def _source_lines(ev: Evidence, docs_by_id: dict[str, Document]) -> str:
     lines = [_normalize(line) for line in doc.pages[ev.page - 1].splitlines()]
     hits = [line for line in lines if line and (q in line or (len(line) >= 12 and line in q))]
     return " ".join(hits) or ev.quote
+
+
+def _fresh_id(used: set[str]) -> str:
+    """The lowest F-NNN not used yet (and mark it used). Position-based IDs collided: a finding added
+    for a skipped requirement could share an ID with a model finding, and repair then replaced both."""
+    n = 1
+    while f"F-{n:03d}" in used:
+        n += 1
+    used.add(f"F-{n:03d}")
+    return f"F-{n:03d}"
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", text.lower()) if len(w) >= 2}
+
+
+def _about_topic(finding: Finding, lines: str, spec_quotes: list[str]) -> bool:
+    """Does the supplier line a quote comes from talk about this finding's topic?
+
+    A short quote verifies on any line that contains it: "included on main breaker" came from the
+    trip-unit line, and made a missing ERMS look included. A line is on topic if it shares a word
+    (first 5 letters) with the topic, or a code with a number (UL 1558, C37.20.1) with the spec quote.
+    On the 174 verified findings from our test runs this flagged none that were right.
+    """
+    stems = lambda ws: {w[:5] for w in ws}
+    line_words = _words(lines)
+    topic = _words(finding.topic) - {"and", "the", "of", "for", "with"}
+    codes = {w for w in _words(" ".join(spec_quotes)) if re.search(r"\d", w)}
+    return bool(stems(topic) & stems(line_words)) or bool(codes & line_words)
 
 
 def _topic_words(topic: str) -> set[str]:
@@ -302,16 +338,20 @@ def post_process_findings(
 
     verified = _verify_strict(findings, docs_by_id)
 
+    used_ids = {f.finding_id for f in verified if f.finding_id}
     seen_ids: set[str] = set()
-    for idx, finding in enumerate(verified, start=1):
+    for finding in verified:
         # Ensure clean, unique finding IDs.
         if not finding.finding_id or finding.finding_id in seen_ids:
-            finding.finding_id = f"F-{idx:03d}"
+            finding.finding_id = _fresh_id(used_ids)
         seen_ids.add(finding.finding_id)
 
         # Rule 4: a missing value must always be null, never a guess.
+        # A missing requirement always needs someone to ask the vendor, so it always goes to a person
+        # (otherwise the output could say "no human needed" next to a needs_review verdict).
         if finding.status == "missing":
             finding.found = None
+            finding.needs_human = True
 
         # Always escalate unclear findings to a human.
         if finding.status == "unclear":
@@ -332,6 +372,16 @@ def post_process_findings(
                 note = f" [Flagged: missing verified {' & '.join(missing_side)} quote]"
                 if note not in finding.explanation:
                     finding.explanation = finding.explanation.rstrip() + note
+            else:
+                spec_quotes = [ev.quote for ev in finding.evidence if ev.verified and ev.doc_id == spec_doc.doc_id]
+                lines = " ".join(_source_lines(ev, docs_by_id) for ev in finding.evidence
+                                 if ev.verified and ev.doc_id in product_doc_ids)
+                if not _about_topic(finding, lines, spec_quotes):
+                    finding.confidence = min(finding.confidence, 0.5)
+                    finding.needs_human = True
+                    note = " [Flagged: the supplier quote comes from a line about something else]"
+                    if note not in finding.explanation:
+                        finding.explanation = finding.explanation.rstrip() + note
 
         # Deterministic conditional-clause trap detector:
         # Never allow "complies" if the supplier says "optional" / "consult factory" / "by others"
@@ -339,17 +389,19 @@ def post_process_findings(
         # vendor offers as an option is a question for the vendor (SYSTEM rule: conditional wording
         # is "unclear"), not a reason to fail the vendor and drop it from bid leveling.
         if finding.status in ("complies", "deviates"):
-            spec_text = " ".join(
-                [finding.expected or ""]
-                + [ev.quote for ev in finding.evidence if ev.doc_id == spec_doc.doc_id]
-            ).lower()
-            supplier_text = " ".join(
+            # Spec side: verified spec quotes only. The model's own `expected` text ("native, not
+            # optional, Modbus") could otherwise switch the check off.
+            spec_text = _normalize(" ".join(
+                ev.quote for ev in finding.evidence if ev.verified and ev.doc_id == spec_doc.doc_id
+            ))
+            supplier_text = _normalize(" ".join(
                 [finding.found or ""]
                 + [_source_lines(ev, docs_by_id) if ev.verified else ev.quote
                    for ev in finding.evidence if ev.doc_id in product_doc_ids]
-            ).lower()
+            ))
             hit = next(
-                (p for p in CONDITIONAL_SUPPLIER_PHRASES if p in supplier_text and p not in spec_text),
+                (m.group(0) for pattern in CONDITIONAL_PATTERNS
+                 if (m := pattern.search(supplier_text)) and not pattern.search(spec_text)),
                 None,
             )
             if hit is not None:
@@ -410,10 +462,23 @@ def verify_contradictions(
             or item.evidence_a.page != item.evidence_b.page
             or item.evidence_a.quote.strip().lower() != item.evidence_b.quote.strip().lower()
         )
-        item.verified = bool(ok_a and ok_b and distinct)
+        # Two quotes that exist aren't a contradiction by themselves: "65,000 A" and "(65 kA)" from the
+        # same line say the same thing, and a verified "contradiction" turns a pass into needs_review.
+        same_line = ok_a and ok_b and (
+            _source_lines(item.evidence_a, supplier_by_id) == _source_lines(item.evidence_b, supplier_by_id))
+        item.verified = bool(ok_a and ok_b and distinct and not same_line
+                             and not _same_values(item.evidence_a.quote, item.evidence_b.quote))
         if item.verified:
             verified_list.append(item)
     return verified_list
+
+
+def _same_values(a: str, b: str) -> bool:
+    """Both quotes state the same quantities (65,000 A == 65 kA), so they don't conflict."""
+    qa, qb = _extract_quantities(a), _extract_quantities(b)
+    common = qa.keys() & qb.keys()
+    return bool(common) and all(
+        {round(q.value, 3) for q in qa[d]} == {round(q.value, 3) for q in qb[d]} for d in common)
 
 
 def apply_contradictions(
@@ -453,17 +518,6 @@ def _finding_needs_repair(finding: Finding, spec_doc_id: str, product_doc_ids: s
     if finding.status == "missing":
         return not spec_ok
     return False
-
-
-def _evidence_quality_score(finding: Finding, spec_doc_id: str, product_doc_ids: set[str]) -> tuple[int, int]:
-    """Higher tuple = better verified evidence coverage."""
-    verified_count = sum(1 for ev in finding.evidence if ev.verified)
-    unverified_penalty = -sum(1 for ev in finding.evidence if not ev.verified)
-    both_sides = int(
-        any(ev.verified and ev.doc_id == spec_doc_id for ev in finding.evidence)
-        and any(ev.verified and ev.doc_id in product_doc_ids for ev in finding.evidence)
-    )
-    return (unverified_penalty, both_sides * 10 + verified_count)
 
 
 def repair_unverified_findings(
@@ -507,24 +561,28 @@ def repair_unverified_findings(
     repaired_processed = post_process_findings(repair_llm.parsed.findings, spec_doc, product_docs)
     repaired_by_id = {f.finding_id: f for f in repaired_processed}
 
+    # A repair may only replace a finding that was sent for repair, on the same topic, and only if
+    # every quote now checks out. It may make a finding more cautious (missing / unclear), but if it
+    # flips the answer (deviates -> complies, or the reverse) a person decides: before, a repair turned
+    # a verified aluminum-bus "deviates" into "complies" and the vendor passed.
+    def _same_topic(a: Finding, b: Finding) -> bool:
+        return _topic_words(a.topic) == _topic_words(b.topic)
+
+    broken_ids = {f.finding_id for f in broken}
     succeeded = 0
     merged: list[Finding] = []
     for orig in findings:
-        cand = repaired_by_id.get(orig.finding_id)
-        if cand is None:
+        cand = repaired_by_id.get(orig.finding_id) if orig.finding_id in broken_ids else None
+        if cand is None or not _same_topic(orig, cand) or _finding_needs_repair(cand, spec_doc.doc_id, product_doc_ids):
             merged.append(orig)
             continue
-        before_score = _evidence_quality_score(orig, spec_doc.doc_id, product_doc_ids)
-        after_score = _evidence_quality_score(cand, spec_doc.doc_id, product_doc_ids)
-        if after_score > before_score or (
-            not _finding_needs_repair(cand, spec_doc.doc_id, product_doc_ids)
-            and _finding_needs_repair(orig, spec_doc.doc_id, product_doc_ids)
-        ):
-            merged.append(cand)
-            if not _finding_needs_repair(cand, spec_doc.doc_id, product_doc_ids):
-                succeeded += 1
-        else:
-            merged.append(orig)
+        if cand.status != orig.status and cand.status in ("complies", "deviates"):
+            note = f" [Repair changed the answer from {orig.status} to {cand.status}; a person must decide]"
+            cand.status, cand.needs_human = "unclear", True
+            cand.confidence = min(cand.confidence, 0.5)
+            cand.explanation = cand.explanation.rstrip() + note
+        merged.append(cand)
+        succeeded += 1
 
     return merged, repair_llm, len(broken), succeeded
 
@@ -676,6 +734,9 @@ def format_doc_for_prompt(
     unit = "line" if doc.path.suffix.lower() == ".csv" else "page"
     extra = f' total_pages="{len(doc.pages)}"' if len(selected_pages) < len(doc.pages) else ""
     parts = [f'<document doc_id="{doc.doc_id}" file="{doc.path.name}"{extra}>']
+    if extra:
+        parts.append(f"<note>Only {len(selected_pages)} of {len(doc.pages)} pages are shown. A requirement not "
+                     f"found here may be on a page not shown: mark it missing with confidence at most 0.5.</note>")
     for page_num in selected_pages:
         body = doc.pages[page_num - 1].strip()
         page_tables = tables_by_page.get(page_num)
@@ -742,10 +803,11 @@ def _ensure_all_requirements_covered(
 ) -> list[Finding]:
     """Ensure Pass 2 never silently drops a requirement extracted in Pass 1."""
     out = list(findings)
+    used = {f.finding_id for f in out}
     for req in _uncovered(requirements, findings, spec_doc):
         out.append(
             Finding(
-                finding_id=f"F-{len(out) + 1:03d}",
+                finding_id=_fresh_id(used),
                 topic=req.topic,
                 status="unclear",
                 expected=req.expected,
@@ -821,14 +883,18 @@ def _run_two_pass(
         )
         try:
             retry = ask_structured(SYSTEM, retry_prompt, Reply)
+            # keep only answers about the requirements we asked about (no second copy of others)
+            extra = [f for f in retry.parsed.findings
+                     if len(_uncovered(skipped, [f], spec_doc)) < len(skipped)]
+            extra_contradictions = list(getattr(retry.parsed, "contradictions", []))
         except Exception:
             retry = None  # best effort: the skipped requirements are flagged for a person below
         if retry is not None:
-            start = len(pass2.parsed.findings)
-            for offset, finding in enumerate(retry.parsed.findings, start=1):
-                finding.finding_id = f"F-{start + offset:03d}"
-            pass2.parsed.findings += retry.parsed.findings
-            pass2.parsed.contradictions += retry.parsed.contradictions
+            used = {f.finding_id for f in pass2.parsed.findings}
+            for finding in extra:
+                finding.finding_id = _fresh_id(used)
+            pass2.parsed.findings += extra
+            pass2.parsed.contradictions += extra_contradictions
             results.append(retry)
 
     pass2.parsed.findings = _ensure_all_requirements_covered(
@@ -878,6 +944,14 @@ def run(inp: Input) -> AgentOutput[Result]:
     contradictions = verify_contradictions(llm.parsed.contradictions, product_docs)
     findings = apply_contradictions(findings, contradictions)
 
+    trimmed = [d.path.name for d in product_docs if len(d.pages) > inp.max_pages_per_doc]
+    if trimmed:
+        for f in findings:
+            if f.status == "missing":
+                note = f" [Only part of {', '.join(trimmed)} was checked; it may be on a page not shown]"
+                if note not in f.explanation:
+                    f.explanation = f.explanation.rstrip() + note
+
     counts, verdict, summary = compute_verdict(findings, contradictions)
     gaps = build_gaps(findings, inp.vendor_id, spec_doc.doc_id, contradictions)
 
@@ -904,7 +978,7 @@ def run(inp: Input) -> AgentOutput[Result]:
         summary=summary,
         **counts,
     )
-    return build_output(
+    output = build_output(
         "spec_compliance",
         inp.project_id,
         inp.item_id,
@@ -913,6 +987,10 @@ def run(inp: Input) -> AgentOutput[Result]:
         started,
         llm,
     )
+    if verdict == "needs_review" and not output.needs_human:
+        # e.g. a verified contradiction that matches no finding: build_output only looks at findings.
+        output.needs_human, output.human_reason = True, summary
+    return output
 
 
 if __name__ == "__main__":
