@@ -1,0 +1,24 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+
+BRIGHTLINE ELECTRIC
+Proposal BE-2026-0917, Revision 0
+Date: October 2, 2026
+Project: Alpha Data Hall, Item SWGR-480V-01
+
+Scope of Supply
+One (1) 480Y/277V low-voltage switchgear lineup, 3000A, 65kA, NEMA 1, with draw-out
+main and feeder breakers per the project single-line diagram. Series BL-4800 (fictional).
+
+Base Bid: $204,500.00 (US dollars)
+
+Delivery: Freight to the jobsite is included.
+Startup: A factory-trained field engineer will perform startup and testing, up to 3 days on site.
+Training: Two (2) hours of owner training are included.
+Warranty: 18 months from date of shipment.
+TERMS
+
+Lead time: 28 to 30 weeks after approval of drawings.
+Offloading and rigging by the electrical contractor.
+Taxes are excluded.
+Payment terms: net 30.
+This proposal is valid for 60 days.

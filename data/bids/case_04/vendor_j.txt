@@ -1,0 +1,20 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+
+JUNIPER CRITICAL POWER
+Quote JCP-Q-2291
+Date: 2026-10-21
+Item UPS-500-01: 500 kVA UPS system, 480V, N+1
+
+Qty  Description                                   Unit price     Extended
+2    500 kVA UPS module, Model JX-500 (fictional)  $98,400.00     $196,800.00
+                                                   Total:         $196,800.00
+
+Freight: included to jobsite (offloading and inside delivery not included).
+Startup by a Juniper-certified technician is included.
+Operator training (4 hours) included.
+Recommended spare parts kit: see Option 3.
+Batteries are not included and are supplied by others.
+Option 3: Recommended spare parts kit, ADD $3,450.00
+Warranty: 24 months parts, 12 months labor from startup.
+Lead time: 16 to 18 weeks.
+Quote valid 30 days. Net 30. Prices plus applicable taxes.

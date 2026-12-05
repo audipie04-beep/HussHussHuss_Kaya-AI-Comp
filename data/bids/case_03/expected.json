@@ -1,0 +1,86 @@
+{
+  "_traps": [
+    "V-G Revision 1 is a short letter: everything it doesn't change carries over from Revision 0 ('All other terms ... remain')",
+    "V-G: only startup_testing changed; freight, training, spare parts, warranty, validity all carry over",
+    "V-H: page 3 boilerplate says prices exclude freight and startup 'unless otherwise stated'; page 1 states otherwise, so both are included",
+    "V-H: liability cap and storage charges hidden in general terms",
+    "V-I: page 1 lists startup as included, page 2 says it will be quoted separately: a real contradiction, so unclear",
+    "V-I: price written in words and digits",
+    "V-H wins, but V-I could win if its startup turns out to be included, so a person must ask"
+  ],
+  "recommended_vendor_id": "V-H",
+  "needs_human": true,
+  "bids": {
+    "V-G": {
+      "base_price": 229900,
+      "lead_time_weeks_min": 30,
+      "lead_time_weeks_max": 32,
+      "validity_days": 30,
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "excluded",
+        "training": "included",
+        "spare_parts": "included",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {
+        "startup_testing": 6800
+      },
+      "risky_terms": []
+    },
+    "V-H": {
+      "base_price": 224750,
+      "lead_time_weeks_min": 28,
+      "lead_time_weeks_max": 28,
+      "validity_days": 60,
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "included",
+        "training": "excluded",
+        "spare_parts": "excluded",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": [
+        [
+          "other"
+        ],
+        [
+          "extra_charges",
+          "other"
+        ]
+      ]
+    },
+    "V-I": {
+      "base_price": 221500,
+      "lead_time_weeks_min": 24,
+      "lead_time_weeks_max": 26,
+      "validity_days": 30,
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "unclear",
+        "training": "not_mentioned",
+        "spare_parts": "included",
+        "warranty": "included",
+        "taxes": "not_mentioned"
+      },
+      "quoted_adders": {},
+      "risky_terms": [
+        "payment"
+      ]
+    }
+  },
+  "revisions": {
+    "V-G": {
+      "price_change": -6500,
+      "scope_changes": [
+        "startup_testing"
+      ]
+    }
+  }
+}

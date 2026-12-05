@@ -1,0 +1,31 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+
+ALDER POWER SYSTEMS
+Quotation No. APS-Q-4471
+Date: October 5, 2026
+Project: Alpha Data Hall, Item SWGR-480V-01
+
+Equipment
+One (1) low-voltage metal-enclosed switchgear lineup, 480Y/277V, 3-phase, 4-wire,
+3000A main bus, 65kA short-circuit rating, NEMA 1 indoor, with one (1) 3000A draw-out
+main breaker and eight (8) draw-out feeder breakers. Model AP-LV3000 (fictional).
+
+Price
+Total price for the equipment described above: $193,500.00 USD
+
+Included
+- Equipment per the attached bill of materials
+- Submittal and record drawings
+- One (1) set of spare fuses
+- Standard warranty: 12 months from date of shipment
+
+Lead time: 30 to 34 weeks after receipt of approved drawings.
+COMMERCIAL TERMS AND CLARIFICATIONS
+
+1. Prices are quoted FOB factory. Freight to the jobsite is not included.
+2. Offloading, rigging and setting of equipment by others.
+3. Field startup and testing services are not included and can be quoted separately.
+4. Sales and use taxes are not included.
+5. Prices are subject to a metals adjustment based on the copper price at time of shipment.
+6. Payment terms: net 30 days from invoice.
+7. This quotation is valid for 15 days from the date above.

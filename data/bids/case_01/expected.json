@@ -1,0 +1,72 @@
+{
+  "recommended_vendor_id": "V-C",
+  "needs_human": true,
+  "bids": {
+    "V-A": {
+      "base_price": 193500,
+      "lead_time_weeks_min": 30,
+      "lead_time_weeks_max": 34,
+      "validity_days": 15,
+      "scope": {
+        "freight": "excluded",
+        "offloading": "excluded",
+        "startup_testing": "excluded",
+        "training": "not_mentioned",
+        "spare_parts": "included",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": [
+        "validity",
+        "escalation"
+      ]
+    },
+    "V-B": {
+      "base_price": 199800,
+      "lead_time_weeks_min": 30,
+      "lead_time_weeks_max": 34,
+      "validity_days": 60,
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "excluded",
+        "training": "included",
+        "spare_parts": "not_mentioned",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": [
+        "payment"
+      ]
+    },
+    "V-C": {
+      "base_price": 199900,
+      "lead_time_weeks_min": 32,
+      "lead_time_weeks_max": 36,
+      "validity_days": 30,
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "included",
+        "training": "included",
+        "spare_parts": "excluded",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": [
+        "extra_charges"
+      ]
+    }
+  },
+  "revisions": {
+    "V-B": {
+      "price_change": -4700,
+      "scope_changes": [
+        "startup_testing"
+      ]
+    }
+  }
+}

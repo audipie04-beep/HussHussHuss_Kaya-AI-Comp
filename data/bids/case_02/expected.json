@@ -1,0 +1,76 @@
+{
+  "_traps": [
+    "PDFs: scope matrix with X marks in Included/Excluded columns; dense fine print on page 3; ligatures",
+    "V-D: tariff adjustment and 35% cancellation charge hidden in fine print; options are not in the base bid",
+    "V-E: 'Total including Option 1' is not the base price; 'Prepay and add' means freight is charged extra; tax is INCLUDED",
+    "V-F: budgetary estimate with a price range, so there is no firm price and it can't be ranked; 'Freight allowed' means included",
+    "V-E wins on leveled price but its spec verdict is needs_review, so a person must decide"
+  ],
+  "recommended_vendor_id": "V-E",
+  "needs_human": true,
+  "bids": {
+    "V-D": {
+      "base_price": 148600,
+      "lead_time_weeks_min": 38,
+      "lead_time_weeks_max": 42,
+      "validity_days": 45,
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "excluded",
+        "training": "excluded",
+        "spare_parts": "excluded",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": [
+        "escalation",
+        [
+          "other",
+          "extra_charges"
+        ]
+      ]
+    },
+    "V-E": {
+      "base_price": 139750,
+      "lead_time_weeks_min": 34,
+      "lead_time_weeks_max": 34,
+      "validity_days": 20,
+      "scope": {
+        "freight": "excluded",
+        "offloading": "not_mentioned",
+        "startup_testing": "excluded",
+        "training": "excluded",
+        "spare_parts": "excluded",
+        "warranty": "included",
+        "taxes": "included"
+      },
+      "quoted_adders": {
+        "startup_testing": 5600,
+        "spare_parts": 2150
+      },
+      "risky_terms": [
+        "validity",
+        "payment"
+      ]
+    },
+    "V-F": {
+      "base_price": null,
+      "lead_time_weeks_min": 30,
+      "lead_time_weeks_max": 30,
+      "validity_days": null,
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "included",
+        "training": "included",
+        "spare_parts": "not_mentioned",
+        "warranty": "included",
+        "taxes": "not_mentioned"
+      },
+      "quoted_adders": {},
+      "risky_terms": []
+    }
+  }
+}

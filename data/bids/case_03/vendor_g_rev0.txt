@@ -1,0 +1,19 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+
+GRANITE ELECTRICAL SUPPLY
+Proposal GES-7781, Revision 0
+Date: September 28, 2026
+Item SWGR-480V-02: 4000A main switchboard, 480Y/277V, 100kA
+
+Base price: $236,400.00 USD
+Shipping terms: FOB jobsite, freight prepaid and allowed.
+Lead time: 26 to 28 weeks after drawing approval.
+
+Included:
+- Startup and testing by factory field engineer (2 days on site)
+- Owner training, two (2) hours
+- Spare parts per specification section 26 24 13
+- Warranty: 24 months from shipment
+Not included: offloading, rigging and setting; sales tax.
+Payment: net 30.
+Validity: 30 days.

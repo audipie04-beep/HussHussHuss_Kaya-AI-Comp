@@ -47,9 +47,29 @@ Example inputs:
 ```json
 {"item_id": "SWGR-480V-01",
  "bids": [{"vendor_id": "V-A", "path": "data/bids/vendor_a.pdf"},
-          {"vendor_id": "V-B", "path": "data/bids/vendor_b.pdf"}],
- "spec_verdicts": {"V-A": "fails", "V-B": "passes"}}
+          {"vendor_id": "V-B", "path": "data/bids/vendor_b_rev0.pdf", "revision": 0},
+          {"vendor_id": "V-B", "path": "data/bids/vendor_b_rev1.pdf", "revision": 1}],
+ "spec_verdicts": {"V-A": "fails", "V-B": "passes"},
+ "allowance_rates": {"freight": 0.05}}
 ```
+
+For the bid leveler, `revision` and `allowance_rates` are optional. A full example is in `data/bids/case_01/input.json`. To score it against its answer key: `python -m agents.bid_leveler.eval data/bids/case_01`.
+
+How the bid leveler prices an item a bid leaves out (freight, startup, spare parts, ...):
+1. The vendor's own price for it, if the bid gives one (an option or adder), checked against the quote.
+2. Otherwise, what other vendors quoted for the same item, labeled with who quoted it.
+3. Only if no bid prices it, a rule-of-thumb share of the base price (`allowance_rates`). These rates are our assumption, not sourced yet, so every amount from steps 2 and 3 is labeled an estimate.
+
+The agent recommends on its own only if the winner stays the winner with every estimate at zero and at double. Otherwise a person decides: the output says how cheap the missing items would have to be for another bid to win, and drafts emails asking each vendor to price what it left out.
+
+To see the evidence highlighted in the source documents (works for any agent):
+
+```bash
+python -m agents.bid_leveler.agent data/bids/case_02/input.json > output.json
+python -m shared.highlight output.json data/bids/case_02/input.json
+```
+
+This writes PDFs to `highlights/` with every verified quote highlighted: green = complies, red = deviates, yellow = missing or unclear. Hover over a highlight to see its finding.
 
 ```json
 {"schedule_path": "data/schedule/schedule.csv", "orders_path": "data/schedule/orders.csv"}
@@ -59,6 +79,22 @@ Delivery risk CSV columns:
 - `schedule.csv`: `item_id,need_by_date`
 - `orders.csv`: `po_id,item_id,vendor_id,order_date,lead_time_weeks_min,lead_time_weeks_max`
 
+## Bid leveler accuracy
+
+Scored with `python -m agents.bid_leveler.eval data/bids/case_0*` against hand-written answer keys (fields, scope items, prices bids give for excluded items, risky terms, revision changes, recommendation, handoff to a person, and whether each quote is really in the bid).
+
+| Case | What it tests | Gemini Flash, current version | Gemini Flash, before pricing from bids |
+| --- | --- | --- | --- |
+| 1 | Hidden exclusions, short validity, a revision that cuts price but drops startup | 44/44 facts, 44/44 quotes, 50 s | 40/40, 44/44 |
+| 2 | Real PDFs with tables and fine print, trade jargon, a decoy total, options that price other things, a budgetary estimate | not re-run yet (daily limit) | 39/39, 34/34 |
+| 3 | A revision letter that only changes some terms (and prices startup as an adder), contradictions between pages | not re-run yet | 40/40, 46/46 |
+| 4 | Different equipment (UPS), a failed spec check, a hidden instruction aimed at AI, a near tie | not re-run yet | 37/37, 37/37 |
+
+- Every quote in every output was found word for word in its bid. A quote that isn't found is never passed off as true: the finding is flagged for a person.
+- In all four cases the top bids are closer together than the cost of the items they don't price, so the agent hands the decision to a person and drafts the vendor emails. The answer keys expect that.
+- Flash runs cost about $0.02–0.04 each at paid-tier prices ($0 on the free tier). Gemini Hydrogen also scored 100% on the earlier version but takes 3–4 minutes a case.
+- We wrote these cases while building the agent, so treat this as a practice score. The honest test is a case written by someone who hasn't seen the agent's instructions.
+
 ## Repo layout
 
 ```
@@ -67,9 +103,10 @@ shared/
   llm.py         ask(): one Gemini call returning a validated object, with cost and time
   documents.py   load(): reads PDF, CSV and text files as numbered pages
   proof.py       verify(): checks every quote exists in its document, flags the rest for a person
+  highlight.py   makes PDF copies of cited documents with each verified quote highlighted
 agents/
   spec_compliance/agent.py
-  bid_leveler/agent.py
+  bid_leveler/agent.py   bid_leveler/eval.py (scores it against answer keys)
   delivery_risk/agent.py
 data/            spec, datasheets, bids, schedule
 ```
@@ -92,9 +129,11 @@ data/            spec, datasheets, bids, schedule
 
 Only public documents or files we write ourselves; no confidential client data. Put files in `data/` and record where each one came from (link or "written by us") in this README before submitting.
 
+- `data/bids/case_01/` to `case_04/`: written by us (synthetic bids from fictional companies, each with an answer key in `expected.json` that lists its traps).
+
 ## Model and cost
 
-Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. If you hit free-tier rate limits, switch to `gemini-3.8-flash` (also free). Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
+Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. The free tier allows only **20 requests per day per key for each model** (Hydrogen and Flash each have their own 20; a full bid leveler test of all 4 cases uses about 14). Flash is about 8 times faster. To use it, set `KAYA_MODEL=gemini-3.8-flash` in `.env`, or run one command with `KAYA_MODEL=gemini-3.8-flash python -m ...`. Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
 
 ## Git workflow
 

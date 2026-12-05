@@ -1,0 +1,19 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+
+KESTREL POWER SYSTEMS
+Proposal KPS-0413
+Date: October 18, 2026
+Item UPS-500-01
+
+Total system price (2 UPS modules, 500 kVA each): $205,300.00
+Includes 10-minute VRLA battery cabinets.
+Shipping: FOB origin, freight collect.
+Rigging and placement by others.
+Factory startup and load bank testing included.
+Training: one (1) session included.
+Spare parts kit included.
+Warranty: 12 months from startup.
+Lead time: 20 weeks ARO.
+Validity: 45 days.
+Payment: net 30.
+Prices are firm.

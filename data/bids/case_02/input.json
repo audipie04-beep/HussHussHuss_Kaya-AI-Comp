@@ -1,0 +1,9 @@
+{
+  "item_id": "XFMR-2500-01",
+  "bids": [
+    {"vendor_id": "V-D", "path": "data/bids/case_02/vendor_d.pdf"},
+    {"vendor_id": "V-E", "path": "data/bids/case_02/vendor_e.pdf"},
+    {"vendor_id": "V-F", "path": "data/bids/case_02/vendor_f.pdf"}
+  ],
+  "spec_verdicts": {"V-D": "passes", "V-E": "needs_review", "V-F": "passes"}
+}

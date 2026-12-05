@@ -1,0 +1,9 @@
+{
+  "item_id": "UPS-500-01",
+  "bids": [
+    {"vendor_id": "V-J", "path": "data/bids/case_04/vendor_j.txt"},
+    {"vendor_id": "V-K", "path": "data/bids/case_04/vendor_k.txt"},
+    {"vendor_id": "V-L", "path": "data/bids/case_04/vendor_l.txt"}
+  ],
+  "spec_verdicts": {"V-J": "fails", "V-K": "passes", "V-L": "passes"}
+}

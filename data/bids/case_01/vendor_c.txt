@@ -1,0 +1,28 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+
+COBALT SWITCHGEAR CO.
+Quote CSC-2026-118
+Date: 2026-10-12
+Re: Alpha Data Hall, Item SWGR-480V-01
+
+We are pleased to quote one (1) 480Y/277V, 3-phase, 4-wire switchgear lineup with 3000A
+main bus, 65kA rating, NEMA 1 enclosure, draw-out main and feeder breakers.
+Model CX-3K (fictional).
+
+Price: $199,900.00 USD, delivered to jobsite, freight included.
+
+Our price includes:
+- Factory startup and testing: one (1) trip, three (3) days on site
+- Four (4) hours of owner training
+- Warranty: 18 months from energization or 24 months from shipment, whichever comes first
+
+Lead time: 32 to 36 weeks after approved drawings.
+CLARIFICATIONS
+
+- Additional startup days beyond those quoted will be billed at $2,100 per day.
+- Offloading and rigging by others.
+- Spare parts are not included.
+- Taxes are not included.
+- Prices are firm through shipment.
+- Payment: net 30 days.
+- Quote valid for 30 days.
