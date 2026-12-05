@@ -1,6 +1,6 @@
 """LLM client adapter for Spec Compliance Checker.
 
-Uses shared.llm.ask (Claude) by default so the whole team stays compatible.
+Uses shared.llm.ask (the team's default model) by default so the whole team stays compatible.
 Automatically routes to Groq (GROQ_API_KEY) or Gemini (GEMINI_API_KEY) if set
 without ANTHROPIC_API_KEY, or when KAYA_PROVIDER is explicitly set.
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -21,18 +22,32 @@ from shared.llm import LLMResult, ask as shared_ask
 
 T = TypeVar("T", bound=BaseModel)
 
-# Approximate USD per million tokens (input, output).
+# Paid-tier USD per million tokens (input, output), the same as shared/llm.py. Only prices we have
+# checked: Google's price page on 2026-12-05 (3.8 Flash's price doubles to Hydrogen's on 2027-01-01).
+# A model not listed reports cost 0 with a warning instead of a guessed price.
+GEMINI_DEFAULT = "gemini-4-hydrogen"  # the team default (shared/llm.py, README)
 GEMINI_PRICES: dict[str, tuple[float, float]] = {
-    "gemini-2.5-flash": (0.15, 0.60),
-    "gemini-2.5-pro": (1.25, 10.00),
-    "gemini-2.0-flash": (0.10, 0.40),
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-3.8-flash": (0.75, 3.75),
 }
 
 GROQ_PRICES: dict[str, tuple[float, float]] = {
     "openai/gpt-oss-120b": (0.33, 0.71),  # Groq's published paid-tier price, as used in shared/llm.py
-    "openai/gpt-oss-20b": (0.10, 0.50),
-    "qwen/qwen3.8-27b": (0.20, 0.60),
 }
+GROQ_FREE_TOKENS_PER_MINUTE = 8_000  # prompt plus reply
+
+_unpriced: set[str] = set()
+
+
+def _cost(prices: dict[str, tuple[float, float]], model: str, in_tokens: int, out_tokens: int) -> float:
+    if model not in prices:
+        if model not in _unpriced:
+            _unpriced.add(model)
+            print(f"Note: {model} has no price in agents/spec_compliance/llm_client.py, so cost_usd shows 0. "
+                  "That is not its real cost.", file=sys.stderr)
+        return 0.0
+    price_in, price_out = prices[model]
+    return (in_tokens * price_in + out_tokens * price_out) / 1_000_000
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -69,8 +84,11 @@ def _ask_gemini(system: str, prompt: str, schema: type[T], max_tokens: int) -> L
 
     # The team picks the Gemini model with KAYA_MODEL (README); KAYA_GEMINI_MODEL still overrides it.
     team_model = os.getenv("KAYA_MODEL", "")
-    model = os.getenv("KAYA_GEMINI_MODEL") or (team_model if team_model.startswith("gemini") else "gemini-2.5-flash")
-    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+    model = os.getenv("KAYA_GEMINI_MODEL") or (team_model if team_model.startswith("gemini") else GEMINI_DEFAULT)
+    # Same as shared/llm.py: give up on a request after 150 s and retry timeouts, rate limits (429) and
+    # server errors such as "503 high demand", waiting about 5, 10, 20, 40 and 60 s.
+    client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"), http_options=types.HttpOptions(
+        timeout=150_000, retry_options=types.HttpRetryOptions(attempts=6, initial_delay=5, max_delay=60)))
     start = time.perf_counter()
     response = client.models.generate_content(
         model=model,
@@ -91,9 +109,8 @@ def _ask_gemini(system: str, prompt: str, schema: type[T], max_tokens: int) -> L
     usage = getattr(response, "usage_metadata", None)
     in_tokens = getattr(usage, "prompt_token_count", 0) or 0
     out_tokens = getattr(usage, "candidates_token_count", 0) or 0
-    price_in, price_out = GEMINI_PRICES.get(model, (0.0, 0.0))
-    cost = (in_tokens * price_in + out_tokens * price_out) / 1_000_000
-    return LLMResult(parsed=parsed, model=model, cost_usd=cost, seconds=elapsed)
+    return LLMResult(parsed=parsed, model=model, cost_usd=_cost(GEMINI_PRICES, model, in_tokens, out_tokens),
+                     seconds=elapsed)
 
 
 def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLMResult[T]:
@@ -141,8 +158,16 @@ def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLM
                 data = json.load(response)
             break
         except urllib.error.HTTPError as error:
+            body = error.read().decode()[:500]
+            if error.code == 413 or "request too large" in body.lower():
+                # One request bigger than the per-minute limit: retrying can never work.
+                raise RuntimeError(
+                    f"Groq says this request is too large for your plan (the free tier allows "
+                    f"{GROQ_FREE_TOKENS_PER_MINUTE:,} tokens a minute, prompt plus reply; this prompt is about "
+                    f"{est_prompt_tokens:,} tokens). For big datasheets use Gemini: KAYA_PROVIDER=gemini. "
+                    f"Groq said: {body}") from error
             if (error.code != 429 and error.code < 500) or attempt == 3:
-                raise RuntimeError(f"Groq API error {error.code}: {error.read().decode()[:500]}") from error
+                raise RuntimeError(f"Groq API error {error.code}: {body}") from error
             retry_after = error.headers.get("retry-after")
             wait_s = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else 20.0
             time.sleep(min(max(wait_s, 2.0), 45.0))
@@ -166,9 +191,8 @@ def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLM
     usage = data.get("usage", {})
     in_tokens = usage.get("prompt_tokens", 0) or 0
     out_tokens = usage.get("completion_tokens", 0) or 0
-    price_in, price_out = GROQ_PRICES.get(model, (0.0, 0.0))
-    cost = (in_tokens * price_in + out_tokens * price_out) / 1_000_000
-    return LLMResult(parsed=parsed, model=f"groq/{model}", cost_usd=cost, seconds=elapsed)
+    return LLMResult(parsed=parsed, model=f"groq/{model}", cost_usd=_cost(GROQ_PRICES, model, in_tokens, out_tokens),
+                     seconds=elapsed)
 
 
 def ask_structured(system: str, prompt: str, schema: type[T], max_tokens: int = 16000) -> LLMResult[T]:

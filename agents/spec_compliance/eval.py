@@ -9,6 +9,7 @@ Run: python -m agents.spec_compliance.eval path/to/test_cases.json
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Literal
@@ -16,7 +17,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from agents.spec_compliance.agent import Input, Result, run
-from shared.schemas import AgentOutput, Status
+from shared.schemas import AgentOutput, Finding, Status
 
 
 class EvalCase(BaseModel):
@@ -78,20 +79,29 @@ def _norm_topic(topic: str) -> str:
     return topic.strip().lower().replace("-", "_").replace(" ", "_")
 
 
+def _words(topic: str) -> frozenset[str]:
+    """Topic words, singular: 'Applicable Standards' -> {'applicable', 'standard'}."""
+    words = (w for w in re.split(r"[^a-z0-9]+", topic.lower()) if w)
+    return frozenset(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words)
+
+
+def _matching(expected_topic: str, findings: list[Finding]) -> list[Finding]:
+    """The findings about an expected topic: those with the same topic words if any, else every finding
+    whose topic words contain the expected ones or are contained in them ('standards' -> 'ul_standard'
+    and 'ansi_standard'). Whole words only, so 'bus' never matches 'busway' or 'bus_material' a 'bus_ampacity'."""
+    want = _words(expected_topic)
+    same = [f for f in findings if _words(f.topic) == want]
+    return same or [f for f in findings if (got := _words(f.topic)) and (want <= got or got <= want)]
+
+
 def score_output(output: AgentOutput[Result], case: EvalCase) -> CaseScore:
     """Compare one AgentOutput against an EvalCase's ground truth."""
-    by_topic = {_norm_topic(f.topic): f for f in output.findings}
     topics_correct = 0
     for expected_topic, expected_status in case.expected_topics.items():
-        norm_key = _norm_topic(expected_topic)
-        finding = by_topic.get(norm_key)
-        if finding is None:
-            # Allow substring match if the model used a slightly more specific topic label.
-            for k, f in by_topic.items():
-                if norm_key in k or k in norm_key:
-                    finding = f
-                    break
-        if finding is not None and finding.status == expected_status:
+        # Every finding about the topic must have the expected status, so a split topic
+        # ("ul_standard" complies, "ansi_standard" unclear) isn't counted as right.
+        found = _matching(expected_topic, output.findings)
+        if found and all(f.status == expected_status for f in found):
             topics_correct += 1
 
     unverified = sum(

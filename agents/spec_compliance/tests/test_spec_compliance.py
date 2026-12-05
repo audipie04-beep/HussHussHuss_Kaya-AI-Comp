@@ -938,5 +938,55 @@ class SpecComplianceTests(unittest.TestCase):
         self.assertEqual(compare_verified_quotes("system_voltage", ["480Y/277V, 3-phase"], ["480/277V, 3-phase"])[0], "math_complies")
         self.assertEqual(compare_verified_quotes("lead_time", ["Lead time shall not exceed 6 months."], ["9 months"])[0], "unclear")
 
+    def test_unit_checker_compares_every_exact_system_value(self) -> None:
+        from agents.spec_compliance.unit_checker import compare_verified_quotes
+
+        spec = ["System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded."]
+        same = ["Rated Voltage: 0.48 kV (480Y/277V), 3-phase, 4-wire, 60 Hz solidly grounded system."]
+        self.assertEqual(compare_verified_quotes("system_voltage", spec, same)[0], "math_complies")
+        for wrong in ("480Y/277V, 3-phase, 4-wire, 50 Hz.", "480Y/277V, 3-phase, 3-wire, 60 Hz."):
+            self.assertEqual(compare_verified_quotes("system_voltage", spec, [wrong])[0], "math_deviates", wrong)
+        # An interrupting rating at a higher voltage is not a deviation: only exact system values are compared.
+        self.assertEqual(compare_verified_quotes("short_circuit_rating", ["Minimum 65 kA RMS symmetrical at 480V AC."],
+                                                 ["65 kA RMS symmetrical at 600V AC."])[0], "math_complies")
+
+    def test_scorer_matches_whole_topic_words(self) -> None:
+        from agents.spec_compliance.eval import _matching
+
+        def f(topic: str, status: str = "complies") -> Finding:
+            return Finding(finding_id="F-1", topic=topic, status=status, explanation="x", confidence=0.9, evidence=[])
+
+        found = [f("ul_standard"), f("ansi_standard"), f("main_bus_ampacity"), f("busway_rating", "deviates")]
+        self.assertEqual([x.topic for x in _matching("standards", found)], ["ul_standard", "ansi_standard"])
+        self.assertEqual([x.topic for x in _matching("main_bus_material", found)], [])
+        self.assertEqual([x.topic for x in _matching("bus", found)], ["main_bus_ampacity"])
+
+    def test_groq_request_too_large_says_what_to_do(self) -> None:
+        import io
+        import urllib.error
+
+        from agents.spec_compliance import llm_client
+
+        error = urllib.error.HTTPError("https://api.groq.com", 413, "Request Entity Too Large", {},
+                                       io.BytesIO(b'{"error":{"message":"Request too large ... Limit 8000"}}'))
+        with patch.dict("os.environ", {"GROQ_API_KEY": "test"}), \
+                patch.object(llm_client.urllib.request, "urlopen", side_effect=error) as call:
+            with self.assertRaisesRegex(RuntimeError, "KAYA_PROVIDER=gemini"):
+                llm_client._ask_groq("system", "prompt", Finding, 1000)
+        self.assertEqual(call.call_count, 1)  # no pointless retries
+
+    def test_model_without_a_price_reports_zero_and_warns(self) -> None:
+        import contextlib
+        import io
+
+        from agents.spec_compliance import llm_client
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(llm_client._cost(llm_client.GEMINI_PRICES, "gemini-unlisted", 1000, 1000), 0.0)
+        self.assertIn("not its real cost", err.getvalue())
+        self.assertAlmostEqual(llm_client._cost(llm_client.GEMINI_PRICES, "gemini-4-hydrogen", 10**6, 10**6), 9.0)
+
+
 if __name__ == "__main__":
     unittest.main()

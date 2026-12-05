@@ -8,7 +8,7 @@ Strict safeguards (by design):
    numbers in the same dimension, returns `unclear` and does not guess.
 3. Exact verified quotes ONLY: parses numbers strictly from `Evidence.quote` where
    `ev.verified == True` (never from LLM-summarized `expected` / `found` fields).
-4. Pure numeric units only (V/kV, A/kA/kAIC, years/months, Hz). Material/text
+4. Pure numeric units only (V/kV, A/kA/kAIC, years/months, Hz, phases, wires). Material/text
    comparisons like copper vs aluminum are intentionally left to text matching.
 """
 
@@ -20,7 +20,7 @@ from typing import Literal
 
 from shared.schemas import Finding
 
-Dimension = Literal["voltage", "current", "duration", "frequency"]
+Dimension = Literal["voltage", "current", "duration", "frequency", "phases", "wires"]
 CheckVerdict = Literal["math_complies", "math_deviates", "unclear"]
 
 
@@ -47,12 +47,15 @@ _PATTERNS: list[tuple[Dimension, str, float, re.Pattern[str]]] = [
     ("duration", "months", 1.0, re.compile(r"\b(\d+(?:\.\d+)?)\s*[-\s]?(?:months?|mos?)\b", re.IGNORECASE)),
     # Frequency: Hz
     ("frequency", "Hz", 1.0, re.compile(r"\b(\d+(?:\.\d+)?)\s*Hz\b", re.IGNORECASE)),
+    # System configuration: "3-phase", "3 PH", "4-wire"
+    ("phases", "phases", 1.0, re.compile(r"\b(\d)\s*[-\s]?(?:phase|ph)\b", re.IGNORECASE)),
+    ("wires", "wires", 1.0, re.compile(r"\b(\d)\s*[-\s]?wires?\b", re.IGNORECASE)),
 ]
 
 # Dimensions where the supplier value must be >= spec value ("minimum" ratings).
 _MIN_DIMENSIONS: set[Dimension] = {"current", "duration"}
 # Dimensions where the supplier value must match the spec value (within 1% tolerance).
-_EXACT_DIMENSIONS: set[Dimension] = {"voltage", "frequency"}
+_EXACT_DIMENSIONS: set[Dimension] = {"voltage", "frequency", "phases", "wires"}
 
 
 def _extract_quantities(quote: str) -> dict[Dimension, list[Quantity]]:
@@ -114,6 +117,9 @@ def _infer_dimension(topic: str, spec_quotes: list[str], supplier_quotes: list[s
     common = spec_dims & supp_dims
     if len(common) == 1:
         return next(iter(common))
+    # Several values that must all match exactly (e.g. "480Y/277V, 3-phase, 4-wire, 60 Hz"): all get compared.
+    if common and common <= _EXACT_DIMENSIONS:
+        return sorted(common)[0]
     return None
 
 
@@ -144,6 +150,13 @@ def compare_verified_quotes(
 
     tol = max(1e-6, 0.01 * abs(spec_q.value))
     if dim in _EXACT_DIMENSIONS:
+        # A system rating matches only if every exact value both quotes state matches: "480Y/277V, 60 Hz"
+        # against "480Y/277V, 50 Hz" is a deviation even though the voltage agrees. Only for exact
+        # dimensions: an interrupting rating "at 600V" against "at 480V" is not a deviation.
+        for other in sorted(_EXACT_DIMENSIONS - {dim}):
+            a, b = _pick_single_quantity(spec_quotes, other), _pick_single_quantity(supplier_quotes, other)
+            if a and b and abs(a.value - b.value) > max(1e-6, 0.01 * abs(a.value)):
+                return "math_deviates", f"{b.raw} ({b.value:g} {other}) != {a.raw} ({a.value:g} {other})"
         if abs(supp_q.value - spec_q.value) <= tol:
             return "math_complies", f"{supp_q.raw} ({supp_q.value:g} {dim}) == {spec_q.raw} ({spec_q.value:g} {dim})"
         return "math_deviates", f"{supp_q.raw} ({supp_q.value:g} {dim}) != {spec_q.raw} ({spec_q.value:g} {dim})"
