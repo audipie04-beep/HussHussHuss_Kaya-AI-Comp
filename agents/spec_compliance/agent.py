@@ -335,8 +335,10 @@ def post_process_findings(
 
         # Deterministic conditional-clause trap detector:
         # Never allow "complies" if the supplier says "optional" / "consult factory" / "by others"
-        # while the spec itself did not make the requirement optional.
-        if finding.status == "complies":
+        # while the spec itself did not make the requirement optional. Nor "deviates": an item the
+        # vendor offers as an option is a question for the vendor (SYSTEM rule: conditional wording
+        # is "unclear"), not a reason to fail the vendor and drop it from bid leveling.
+        if finding.status in ("complies", "deviates"):
             spec_text = " ".join(
                 [finding.expected or ""]
                 + [ev.quote for ev in finding.evidence if ev.doc_id == spec_doc.doc_id]
@@ -706,55 +708,74 @@ def _load_unique_docs(spec_path: str, product_paths: list[str]) -> tuple[Documen
     return spec_doc, product_docs
 
 
+def _uncovered(
+    requirements: list[SpecRequirement],
+    findings: list[Finding],
+    spec_doc: Document,
+) -> list[SpecRequirement]:
+    """Requirements no finding checks.
+
+    Loose matching hid skipped requirements: a finding named "breaker" counted as checking
+    "main_breaker_trip_unit". Now a requirement is covered only by a finding with the same topic,
+    or one that cites the same spec line.
+    """
+
+    def _norm(s: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+
+    covered_topics = {_norm(f.topic) for f in findings}
+    cited = [_normalize(ev.quote) for f in findings for ev in f.evidence if ev.doc_id == spec_doc.doc_id]
+
+    def _covered(req: SpecRequirement) -> bool:
+        line = _normalize(req.spec_quote)
+        return _norm(req.topic) in covered_topics or any(
+            c and line and (line in c or (len(c) >= 15 and c in line)) for c in cited
+        )
+
+    return [req for req in requirements if not _covered(req)]
+
+
 def _ensure_all_requirements_covered(
     requirements: list[SpecRequirement],
     findings: list[Finding],
     spec_doc: Document,
 ) -> list[Finding]:
     """Ensure Pass 2 never silently drops a requirement extracted in Pass 1."""
-    if not requirements:
-        return findings
-
-    def _norm(s: str) -> str:
-        return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
-
-    # Loose matching hid skipped requirements: a finding named "breaker" counted as checking
-    # "main_breaker_trip_unit". Now a requirement is covered only by a finding with the same topic,
-    # or one that cites the same spec line.
-    covered_topics = {_norm(f.topic) for f in findings}
-    cited = [_normalize(ev.quote) for f in findings for ev in f.evidence if ev.doc_id == spec_doc.doc_id]
     out = list(findings)
-
-    for req in requirements:
-        line = _normalize(req.spec_quote)
-        already = _norm(req.topic) in covered_topics or any(
-            c and line and (line in c or (len(c) >= 15 and c in line)) for c in cited
-        )
-        if not already:
-            out.append(
-                Finding(
-                    finding_id=f"F-{len(out) + 1:03d}",
-                    topic=req.topic,
-                    status="unclear",
-                    expected=req.expected,
-                    found=None,
-                    explanation=(
-                        "Requirement was extracted from the spec in Pass 1 but not evaluated in Pass 2; "
-                        "flagged for manual verification."
-                    ),
-                    confidence=0.3,
-                    needs_human=True,
-                    evidence=[
-                        Evidence(
-                            doc_id=spec_doc.doc_id,
-                            file=spec_doc.path.name,
-                            page=req.spec_page,
-                            quote=req.spec_quote,
-                        )
-                    ],
-                )
+    for req in _uncovered(requirements, findings, spec_doc):
+        out.append(
+            Finding(
+                finding_id=f"F-{len(out) + 1:03d}",
+                topic=req.topic,
+                status="unclear",
+                expected=req.expected,
+                found=None,
+                explanation=(
+                    "Requirement was extracted from the spec in Pass 1 but not evaluated in Pass 2; "
+                    "flagged for manual verification."
+                ),
+                confidence=0.3,
+                needs_human=True,
+                evidence=[
+                    Evidence(
+                        doc_id=spec_doc.doc_id,
+                        file=spec_doc.path.name,
+                        page=req.spec_page,
+                        quote=req.spec_quote,
+                    )
+                ],
             )
+        )
     return out
+
+
+def _checklist(requirements: list[SpecRequirement]) -> str:
+    lines = [
+        f"- {r.req_id} | topic={r.topic} | expected={r.expected} | "
+        f'spec_page={r.spec_page} | spec_quote="{r.spec_quote}"'
+        for r in requirements
+    ]
+    return "\n".join(lines) if lines else "(No requirements extracted)"
 
 
 def _run_two_pass(
@@ -770,12 +791,7 @@ def _run_two_pass(
     )
     pass1 = ask_structured(EXTRACT_SYSTEM, extract_prompt, SpecRequirementList)
 
-    checklist_lines = [
-        f"- {r.req_id} | topic={r.topic} | expected={r.expected} | "
-        f'spec_page={r.spec_page} | spec_quote="{r.spec_quote}"'
-        for r in pass1.parsed.requirements
-    ]
-    checklist = "\n".join(checklist_lines) if checklist_lines else "(No requirements extracted)"
+    checklist = _checklist(pass1.parsed.requirements)
 
     query_text = "\n".join(spec_doc.pages) + "\n" + checklist
     docs_prompt = "\n\n".join(
@@ -789,10 +805,36 @@ def _run_two_pass(
         f"using sequential finding_ids F-001, F-002, ..., and each requirement's topic exactly as written):\n{checklist}"
     )
     pass2 = ask_structured(SYSTEM, eval_prompt, Reply)
+    results = [pass1, pass2]
+
+    # Models sometimes stop before the end of a long checklist (on Groq, Pass 2 skipped the last
+    # 3-4 requirements in every test case). Ask once more about just those; whatever is still
+    # skipped is flagged "unclear" below, as before.
+    skipped = _uncovered(pass1.parsed.requirements, pass2.parsed.findings, spec_doc)
+    if skipped:
+        retry_prompt = (
+            f"{docs_prompt}\n\n"
+            f"The first document ({spec_doc.doc_id}) is the project specification. "
+            f"The remaining document(s) are supplier product submittals/datasheets for item {item_id}.\n\n"
+            f"Evaluate ONLY these requirements (one Finding each, with each requirement's topic exactly "
+            f"as written):\n{_checklist(skipped)}"
+        )
+        try:
+            retry = ask_structured(SYSTEM, retry_prompt, Reply)
+        except Exception:
+            retry = None  # best effort: the skipped requirements are flagged for a person below
+        if retry is not None:
+            start = len(pass2.parsed.findings)
+            for offset, finding in enumerate(retry.parsed.findings, start=1):
+                finding.finding_id = f"F-{start + offset:03d}"
+            pass2.parsed.findings += retry.parsed.findings
+            pass2.parsed.contradictions += retry.parsed.contradictions
+            results.append(retry)
+
     pass2.parsed.findings = _ensure_all_requirements_covered(
         pass1.parsed.requirements, pass2.parsed.findings, spec_doc
     )
-    return combine_llm_results([pass1, pass2], pass2.parsed)
+    return combine_llm_results(results, pass2.parsed)
 
 
 def _run_single_pass(

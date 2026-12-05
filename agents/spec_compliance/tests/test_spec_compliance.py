@@ -805,5 +805,52 @@ class SpecComplianceTests(unittest.TestCase):
         self.assertNotIn("2-year", question)
         self.assertIn("minimum 5-year parts and labor warranty", question)
 
+    def test_pass2_reasks_once_for_skipped_requirements(self) -> None:
+        reqs = SpecRequirementList(requirements=[
+            SpecRequirement(req_id="R-001", topic="system_voltage", expected="480Y/277V", spec_page=1,
+                            spec_quote="1.1 SYSTEM VOLTAGE: 480Y/277V, 3-phase, 4-wire, 60 Hz."),
+            SpecRequirement(req_id="R-002", topic="warranty", expected="5-year", spec_page=2,
+                            spec_quote="1.7 WARRANTY: Manufacturer shall provide a minimum 5-year parts and labor warranty."),
+        ])
+
+        def finding(topic: str, status: str, spec_q: str, supp_q: str) -> Finding:
+            return Finding(finding_id="F-001", topic=topic, status=status, explanation="x", confidence=0.95,
+                           evidence=[Evidence(doc_id="SPEC-01", file="SPEC-01.pdf", page=1, quote=spec_q),
+                                     Evidence(doc_id="DS-VA-01", file="DS-VA-01.pdf", page=1, quote=supp_q)])
+
+        first = Reply(findings=[finding("system_voltage", "complies", reqs.requirements[0].spec_quote,
+                                        "Rated Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz.")])
+        second = Reply(findings=[finding("warranty", "deviates", reqs.requirements[1].spec_quote,
+                                         "Standard Warranty: 3-year limited manufacturer warranty.")])
+        replies = iter([reqs, first, second])
+        calls = []
+
+        def fake_ask(system, prompt, schema, *args, **kwargs):
+            calls.append(prompt)
+            return LLMResult(parsed=next(replies), model="mock-model", cost_usd=0.0, seconds=0.0)
+
+        inp = Input(item_id="SWGR-480V-01", vendor_id="V-A", spec_path=str(self.spec_pdf),
+                    product_paths=[str(self.vendor_a_pdf)], enable_self_repair=False)
+        with patch("agents.spec_compliance.agent.ask_structured", side_effect=fake_ask):
+            output = run(inp)
+
+        self.assertEqual(len(calls), 3)
+        self.assertIn("Evaluate ONLY these requirements", calls[2])
+        self.assertIn("R-002", calls[2])
+        self.assertNotIn("R-001", calls[2])
+        statuses = {f.topic: f.status for f in output.findings}
+        self.assertEqual(statuses, {"system_voltage": "complies", "warranty": "deviates"})
+        self.assertEqual(len({f.finding_id for f in output.findings}), 2)
+
+    def test_optional_item_marked_deviates_becomes_unclear(self) -> None:
+        # The model calls an optional ERMS a deviation; per the SYSTEM rules it is "unclear" (ask the
+        # vendor), and must not fail the vendor on its own.
+        f = self._finding("arc_flash", "deviates", "Energy-reducing maintenance switch (ERMS) required on main breaker.",
+                          "Arc-Flash Maintenance Switch: Optional, consult factory for pricing.")
+        processed = post_process_findings([f], load(self.spec_pdf), [load(self.vendor_a_pdf)])
+        self.assertEqual(processed[0].status, "unclear")
+        self.assertTrue(processed[0].needs_human)
+        self.assertEqual(compute_verdict(processed)[1], "needs_review")
+
 if __name__ == "__main__":
     unittest.main()
