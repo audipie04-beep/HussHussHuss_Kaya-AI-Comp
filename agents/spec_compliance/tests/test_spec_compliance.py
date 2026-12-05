@@ -583,6 +583,80 @@ class SpecComplianceTests(unittest.TestCase):
         self.assertEqual(output.result.verdict, "needs_review")
         self.assertIn("SUPPLIER CONTRADICTION", (highlight_dir / "report.html").read_text(encoding="utf-8"))
 
+    def test_conditional_optional_phrase_downgrades_complies_to_unclear(self) -> None:
+        spec_doc = load(self.spec_pdf)
+        vendor_doc = load(self.vendor_a_pdf)
+        # Model naively marked "Optional, consult factory" as complies -> guardrail must catch it!
+        findings = [
+            Finding(
+                finding_id="F-001",
+                topic="arc_flash",
+                status="complies",
+                expected="Energy-reducing maintenance switch (ERMS) required on main breaker.",
+                found="Optional, consult factory for pricing.",
+                explanation="Supplier offers ERMS.",
+                confidence=0.92,
+                needs_human=False,
+                evidence=[
+                    Evidence(
+                        doc_id="SPEC-01",
+                        file="SPEC-01.pdf",
+                        page=2,
+                        quote="Energy-reducing maintenance switch (ERMS) required on main breaker.",
+                    ),
+                    Evidence(
+                        doc_id="DS-VA-01",
+                        file="DS-VA-01.pdf",
+                        page=2,
+                        quote="Optional, consult factory for pricing.",
+                    ),
+                ],
+            )
+        ]
+        processed = post_process_findings(findings, spec_doc, [vendor_doc])
+        self.assertEqual(processed[0].status, "unclear")
+        self.assertTrue(processed[0].needs_human)
+        self.assertLessEqual(processed[0].confidence, 0.6)
+        self.assertIn("conditional", processed[0].explanation)
+
+    def test_duplicate_doc_id_and_dropped_pass1_requirement_handled(self) -> None:
+        # Two different folders with the exact same filename "submittal.pdf" must not collide.
+        dir1 = self.root / "rev1"
+        dir2 = self.root / "rev2"
+        dir1.mkdir()
+        dir2.mkdir()
+        p1 = _make_pdf(dir1 / "submittal.pdf", ["Page 1 of rev1"])
+        p2 = _make_pdf(dir2 / "submittal.pdf", ["Page 1 of rev2"])
+
+        from agents.spec_compliance.agent import _ensure_all_requirements_covered, _load_unique_docs
+
+        spec_doc, prod_docs = _load_unique_docs(str(self.spec_pdf), [str(p1), str(p2)])
+        self.assertEqual([d.doc_id for d in prod_docs], ["submittal", "submittal_2"])
+
+        # Pass 1 extracted 2 requirements, Pass 2 only evaluated 1 -> dropped one must be flagged!
+        reqs = [
+            SpecRequirement(req_id="R-001", topic="voltage", expected="480V", spec_page=1, spec_quote="480Y/277V"),
+            SpecRequirement(req_id="R-002", topic="warranty", expected="5-year warranty", spec_page=2, spec_quote="minimum 5-year parts and labor warranty."),
+        ]
+        partial = [
+            Finding(
+                finding_id="F-001",
+                topic="voltage",
+                status="complies",
+                expected="480V",
+                found="480V",
+                explanation="Matches.",
+                confidence=0.95,
+                needs_human=False,
+                evidence=[],
+            )
+        ]
+        covered = _ensure_all_requirements_covered(reqs, partial, spec_doc)
+        self.assertEqual(len(covered), 2)
+        self.assertEqual(covered[1].topic, "warranty")
+        self.assertEqual(covered[1].status, "unclear")
+        self.assertTrue(covered[1].needs_human)
+
 
 if __name__ == "__main__":
     unittest.main()

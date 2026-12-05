@@ -71,6 +71,21 @@ IMPORTANT_TOPICS = {
     "lead_time",
 }
 
+# Phrases in a supplier's quote/value that signal conditional or excluded compliance
+# (never allow silent "complies" when the supplier says "optional" or "consult factory").
+CONDITIONAL_SUPPLIER_PHRASES = (
+    "optional",
+    "consult factory",
+    "upon request",
+    "on request",
+    "by others",
+    "not included",
+    "excluded",
+    "extra cost",
+    "at additional cost",
+    "available separately",
+)
+
 
 class Input(BaseModel):
     project_id: str = "alpha"
@@ -250,6 +265,30 @@ def post_process_findings(
                 note = f" [Flagged: missing verified {' & '.join(missing_side)} quote]"
                 if note not in finding.explanation:
                     finding.explanation = finding.explanation.rstrip() + note
+
+        # Deterministic conditional-clause trap detector:
+        # Never allow "complies" if the supplier says "optional" / "consult factory" / "by others"
+        # while the spec itself did not make the requirement optional.
+        if finding.status == "complies":
+            spec_text = " ".join(
+                [finding.expected or ""]
+                + [ev.quote for ev in finding.evidence if ev.doc_id == spec_doc.doc_id]
+            ).lower()
+            supplier_text = " ".join(
+                [finding.found or ""]
+                + [ev.quote for ev in finding.evidence if ev.doc_id in product_doc_ids]
+            ).lower()
+            hit = next(
+                (p for p in CONDITIONAL_SUPPLIER_PHRASES if p in supplier_text and p not in spec_text),
+                None,
+            )
+            if hit is not None:
+                finding.status = "unclear"
+                finding.confidence = min(finding.confidence, 0.6)
+                finding.needs_human = True
+                note = f" [Flagged: supplier wording is conditional ('{hit}') — verify inclusion]"
+                if note not in finding.explanation:
+                    finding.explanation = finding.explanation.rstrip() + note
         elif finding.status == "missing":
             if not spec_ev_ok:
                 finding.confidence = min(finding.confidence, 0.3)
@@ -386,7 +425,11 @@ def repair_unverified_findings(
         f"with exact character-for-character quotes copied from the documents above:\n{broken_summary}"
     )
 
-    repair_llm = ask_structured(REPAIR_SYSTEM, repair_prompt, RepairReply)
+    try:
+        repair_llm = ask_structured(REPAIR_SYSTEM, repair_prompt, RepairReply)
+    except Exception:
+        # Self-repair is best-effort and must never crash an already-completed run.
+        return findings, None, len(broken), 0
     repaired_processed = post_process_findings(repair_llm.parsed.findings, spec_doc, product_docs)
     repaired_by_id = {f.finding_id: f for f in repaired_processed}
 
@@ -567,6 +610,76 @@ def format_doc_for_prompt(
     return "\n".join(parts)
 
 
+def _load_unique_docs(spec_path: str, product_paths: list[str]) -> tuple[Document, list[Document]]:
+    """Load spec and product docs, guaranteeing unique doc_ids even if filenames repeat."""
+    used: set[str] = set()
+
+    def _load_one(path: str) -> Document:
+        doc = load(path)
+        base = doc.doc_id
+        candidate = base
+        suffix = 2
+        while candidate in used:
+            candidate = f"{base}_{suffix}"
+            suffix += 1
+        used.add(candidate)
+        doc.doc_id = candidate
+        return doc
+
+    spec_doc = _load_one(spec_path)
+    product_docs = [_load_one(p) for p in product_paths]
+    return spec_doc, product_docs
+
+
+def _ensure_all_requirements_covered(
+    requirements: list[SpecRequirement],
+    findings: list[Finding],
+    spec_doc: Document,
+) -> list[Finding]:
+    """Ensure Pass 2 never silently drops a requirement extracted in Pass 1."""
+    if not requirements:
+        return findings
+
+    def _norm(s: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+
+    covered_topics = {_norm(f.topic) for f in findings}
+    covered_quotes = {f.expected.lower() for f in findings if f.expected}
+    out = list(findings)
+
+    for req in requirements:
+        r_topic = _norm(req.topic)
+        already = any(
+            r_topic == ft or r_topic in ft or ft in r_topic
+            for ft in covered_topics
+        ) or any(req.expected.lower() in q for q in covered_quotes)
+        if not already:
+            out.append(
+                Finding(
+                    finding_id=f"F-{len(out) + 1:03d}",
+                    topic=req.topic,
+                    status="unclear",
+                    expected=req.expected,
+                    found=None,
+                    explanation=(
+                        "Requirement was extracted from the spec in Pass 1 but not evaluated in Pass 2; "
+                        "flagged for manual verification."
+                    ),
+                    confidence=0.3,
+                    needs_human=True,
+                    evidence=[
+                        Evidence(
+                            doc_id=spec_doc.doc_id,
+                            file=spec_doc.path.name,
+                            page=req.spec_page,
+                            quote=req.spec_quote,
+                        )
+                    ],
+                )
+            )
+    return out
+
+
 def _run_two_pass(
     item_id: str,
     spec_doc: Document,
@@ -599,6 +712,9 @@ def _run_two_pass(
         f"using sequential finding_ids F-001, F-002, ...):\n{checklist}"
     )
     pass2 = ask_structured(SYSTEM, eval_prompt, Reply)
+    pass2.parsed.findings = _ensure_all_requirements_covered(
+        pass1.parsed.requirements, pass2.parsed.findings, spec_doc
+    )
     return combine_llm_results([pass1, pass2], pass2.parsed)
 
 
@@ -622,8 +738,7 @@ def _run_single_pass(
 
 def run(inp: Input) -> AgentOutput[Result]:
     started = time.perf_counter()
-    spec_doc = load(inp.spec_path)
-    product_docs = [load(p) for p in inp.product_paths]
+    spec_doc, product_docs = _load_unique_docs(inp.spec_path, inp.product_paths)
 
     if inp.two_pass:
         llm = _run_two_pass(inp.item_id, spec_doc, product_docs, inp.max_pages_per_doc)

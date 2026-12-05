@@ -97,10 +97,13 @@ def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLM
         f"{json_schema}"
     )
 
+    est_prompt_tokens = (len(system_with_schema) + len(prompt)) // 3 + 200
+    safe_max_tokens = max(1200, min(max_tokens, 4500, 7600 - est_prompt_tokens))
+
     payload: dict = {
         "model": model,
         "temperature": 0.0,
-        "max_tokens": min(max_tokens, 4500),
+        "max_tokens": safe_max_tokens,
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": system_with_schema},
@@ -135,7 +138,18 @@ def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLM
 
     data = resp.json()
     content = data["choices"][0]["message"]["content"]
-    parsed = schema.model_validate_json(content)
+    try:
+        parsed = schema.model_validate_json(content)
+    except Exception:
+        # Clean common JSON-mode quirks (e.g., null quote entries) before failing.
+        raw_obj = json.loads(content)
+        if isinstance(raw_obj, dict) and isinstance(raw_obj.get("findings"), list):
+            for f in raw_obj["findings"]:
+                if isinstance(f, dict) and isinstance(f.get("evidence"), list):
+                    f["evidence"] = [
+                        ev for ev in f["evidence"] if isinstance(ev, dict) and isinstance(ev.get("quote"), str)
+                    ]
+        parsed = schema.model_validate(raw_obj)
 
     usage = data.get("usage", {})
     in_tokens = usage.get("prompt_tokens", 0) or 0
