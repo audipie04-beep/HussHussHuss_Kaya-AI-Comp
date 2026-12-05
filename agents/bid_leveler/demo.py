@@ -215,7 +215,7 @@ function job() {
 function input() {
   const notes = el('table', 'kv', ...[
     ['item_id', 'what is being bought'], ['bids', 'one entry per bid file: vendor, file path, and a revision number if a vendor sent updates'],
-    ['spec_verdicts', 'from the spec compliance agent: passes, fails or needs_review'], ['allowance_rates', 'optional: fallback % used only when no bid prices an item']]
+    ['spec_verdicts', 'from the spec compliance agent: passes, fails or needs_review'], ['spec_questions', 'optional: the spec agent\'s questions per vendor, added to its email'], ['allowance_rates', 'optional: fallback % used only when no bid prices an item']]
     .map(([k, v]) => el('tr', null, el('td', null, el('code', null, k)), el('td', null, v))));
   const view = el('div');
   const tabs = el('div', 'tabs');

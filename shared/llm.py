@@ -7,6 +7,7 @@ for example when the Gemini free tier's daily limit is used up.
 import json
 import os
 import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -33,6 +34,10 @@ PRICES = {
     "gemini-3.8-flash": (0.75, 3.75),
     "groq/openai/gpt-oss-120b": (0.33, 0.71),
 }
+
+if MODEL not in PRICES:  # e.g. gemini-2.5-flash: no longer on Google's price list (checked 2026-12-05)
+    print(f"Note: {MODEL} has no price in shared/llm.py, so cost_usd will show 0. That is not its real cost.",
+          file=sys.stderr)
 
 # JSON Schema keys Gemini accepts (from the google-genai SDK docs for response_json_schema).
 _ALLOWED = {"$id", "$defs", "$ref", "$anchor", "type", "format", "title", "description", "enum",

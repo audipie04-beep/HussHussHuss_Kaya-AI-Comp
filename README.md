@@ -53,7 +53,7 @@ Example inputs:
  "allowance_rates": {"freight": 0.05}}
 ```
 
-For the bid leveler, `revision` and `allowance_rates` are optional. A full example is in `data/bids/case_01/input.json`. To score it against its answer key: `python -m agents.bid_leveler.eval data/bids/case_01`.
+For the bid leveler, `revision` and `allowance_rates` are optional. `spec_verdicts` takes the spec compliance agent's `result.verdict` for each vendor (`passes`, `fails` or `needs_review`; anything else is rejected). A vendor that fails is left out of the ranking; one that needs review is flagged if it could still win. Optional `spec_questions` takes that agent's `result.gaps[].question` list for each vendor; they are added to the email drafted for that vendor. Vendor IDs must match between the two agents, or the agent flags it. A full example is in `data/bids/case_01/input.json`. To score it against its answer key: `python -m agents.bid_leveler.eval data/bids/case_01`.
 
 How the bid leveler prices an item a bid leaves out (freight, startup, spare parts, ...):
 1. The vendor's own price for it, if the bid gives one (an option or adder), checked against the quote.
@@ -145,7 +145,7 @@ Only public documents or files we write ourselves; no confidential client data. 
 
 ## Model and cost
 
-Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. The free tier allows only **20 requests per day per key for each model** (Hydrogen and Flash each have their own 20; a full bid leveler test of all 4 cases uses about 14). Flash is about 8 times faster. To use it, set `KAYA_MODEL=gemini-3.8-flash` in `.env`, or run one command with `KAYA_MODEL=gemini-3.8-flash python -m ...`. If both Gemini limits are used up, use Groq's free tier instead (1,000 requests a day): get a key at https://console.groq.com/keys, put it in `.env` as `GROQ_API_KEY=...`, and set `KAYA_MODEL=groq/openai/gpt-oss-120b`. It is less accurate than Gemini on our test cases (see Bid leveler accuracy), so check its decisions. Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
+Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. The free tier allows only **20 requests per day per key for each model** (Hydrogen and Flash each have their own 20; a full bid leveler test of all 4 cases uses about 14). Flash is about 8 times faster. To use it, set `KAYA_MODEL=gemini-3.8-flash` in `.env`, or run one command with `KAYA_MODEL=gemini-3.8-flash python -m ...`. If both Gemini limits are used up, use Groq's free tier instead (1,000 requests a day): get a key at https://console.groq.com/keys, put it in `.env` as `GROQ_API_KEY=...`, and set `KAYA_MODEL=groq/openai/gpt-oss-120b`. It is less accurate than Gemini on our test cases (see Bid leveler accuracy), so check its decisions. A model missing from the price table in `shared/llm.py` (such as `gemini-2.5-flash`, which Google no longer lists) reports `cost_usd` 0 with a warning; that is not its real cost. Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
 
 ## Git workflow
 

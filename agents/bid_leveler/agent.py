@@ -69,12 +69,19 @@ class BidFile(BaseModel):
     revision: int = 0  # higher = newer; only each vendor's newest revision is ranked
 
 
+SpecVerdict = Literal["passes", "fails", "needs_review"]
+
+
 class Input(BaseModel):
     project_id: str = "alpha"
     item_id: str
     bids: list[BidFile] = Field(min_length=1)
-    # Verdicts from the spec compliance agent, by vendor: {"V-A": "fails", "V-B": "passes"}
-    spec_verdicts: dict[str, str] = {}
+    # Verdicts from the spec compliance agent, by vendor: {"V-A": "fails", "V-B": "passes"}.
+    # Anything else ("failed", "Pass") is rejected, so a typo can't make a failing vendor look like it passed.
+    spec_verdicts: dict[str, SpecVerdict] = {}
+    # The spec compliance agent's questions for each vendor (its result.gaps[].question), added to the
+    # email this agent drafts for that vendor, so each vendor gets one email.
+    spec_questions: dict[str, list[str]] = {}
     # Override the fallback estimates, e.g. {"freight": 0.05}
     allowance_rates: dict[str, float] = {}
 
@@ -96,7 +103,7 @@ class LeveledBid(BaseModel):
     lead_time_weeks_max: float | None
     validity_days: int | None
     risky_terms: list[str]  # e.g. ["escalation", "validity"]
-    spec_verdict: str | None
+    spec_verdict: SpecVerdict | None
     carried_over: list[str] = []  # facts taken from an earlier revision because this one only amends it
 
 
@@ -392,7 +399,7 @@ def _currency(code: str | None) -> str | None:
 
 def _level(bid_file: BidFile, doc: Document, extract: Extract, scope: dict[str, ScopeItem],
            rates: dict[str, float | None], references: dict[str, dict[str, float]],
-           spec_verdict: str | None, carried: list[str]) -> LeveledBid:
+           spec_verdict: SpecVerdict | None, carried: list[str]) -> LeveledBid:
     """references: other vendors' own prices for items, {vendor: {item: price}}."""
     base = extract.base_price
     adders, estimates, sources = {}, {}, {}
@@ -593,14 +600,22 @@ def _recommend(bids: list[LeveledBid]) -> tuple[str | None, list[str], list[str]
                             f"{win.vendor_id} once those items are priced; send the vendor questions first")
         else:
             reasons.append(f"{win.vendor_id} stays cheapest with every estimate at zero or doubled.")
+    # Spec status of every bid that could still win, not only the leader's: a runner-up that needs
+    # review might win once the missing prices come in.
+    contenders = [win, *(b for b in ranked[1:] if b.vendor_id in rivals)]
     if win.spec_verdict == "needs_review":
         problems.append(f"{win.vendor_id}'s spec compliance needs review")
-    elif win.spec_verdict is None:
-        reasons.append(f"Spec compliance wasn't checked for {win.vendor_id}.")
+    review = [b.vendor_id for b in contenders[1:] if b.spec_verdict == "needs_review"]
+    if review:
+        problems.append(f"{names(review)} could still win, and {'its' if len(review) == 1 else 'their'} "
+                        "spec compliance needs review too")
+    unchecked = [b.vendor_id for b in contenders if b.spec_verdict is None]
+    if unchecked:
+        reasons.append(f"Spec compliance wasn't checked for {names(unchecked)}.")
     return win.vendor_id, reasons, problems, rivals
 
 
-def _questions(read: _Read, item_id: str, decisive: bool) -> VendorQuestions | None:
+def _questions(read: _Read, item_id: str, decisive: bool, spec_asks: list[str]) -> VendorQuestions | None:
     """What this bid leaves out, leaves unclear or doesn't price, as questions for the vendor, plus a draft email.
 
     Built by code from the findings, so it only points at gaps and never guesses answers."""
@@ -621,15 +636,21 @@ def _questions(read: _Read, item_id: str, decisive: bool) -> VendorQuestions | N
             asks.append(f"Does your price include {desc}?{said} Please confirm either way.{cost}")
         elif item.status == "excluded" and name in read.leveled.estimates:
             asks.append(f"Your bid excludes {desc}. What would it cost to add it?")
-    if not asks:
+    if not asks and not spec_asks:
         return None
-    numbered = "\n".join(f"{i}. {q}" for i, q in enumerate(asks, start=1))
+    numbered = lambda qs, start: "\n".join(f"{i}. {q}" for i, q in enumerate(qs, start=start))  # noqa: E731
+    sections = []
+    if asks:
+        sections.append(("About your bid:\n\n" if spec_asks else "") + numbered(asks, 1))
+    if spec_asks:  # written by the spec compliance agent from the spec and the vendor's datasheets
+        sections.append("About your product's compliance with the specification:\n\n"
+                        + numbered(spec_asks, len(asks) + 1))
     email = (f"Subject: {item_id}: questions about your bid ({read.doc.path.name})\n\n"
              f"Hello,\n\nThank you for your bid for item {item_id}. Before we compare it with other bids, "
-             f"please answer the following:\n\n{numbered}\n\nA short reply or a revised bid is fine.\n\n"
-             "Regards,\n[Your name]")
+             f"please answer the following:\n\n" + "\n\n".join(sections)
+             + "\n\nA short reply or a revised bid is fine.\n\nRegards,\n[Your name]")
     return VendorQuestions(vendor_id=read.file.vendor_id, affects_recommendation=decisive,
-                           questions=asks, email=email)
+                           questions=[*asks, *spec_asks], email=email)
 
 
 def run(inp: Input) -> AgentOutput[Result]:
@@ -677,6 +698,10 @@ def run(inp: Input) -> AgentOutput[Result]:
     bids = sorted((v[-1].leveled for v in by_vendor.values()),
                   key=lambda b: (b.leveled_price is None, b.leveled_price or 0))
     winner, reasons, problems, rivals = _recommend(bids)
+    strays = sorted((set(inp.spec_verdicts) | set(inp.spec_questions)) - set(by_vendor))
+    if strays:  # e.g. the spec agent was run with "VA" and the bids say "V-A": that verdict would be lost
+        problems.append(f"Spec results were given for {', '.join(strays)}, which has no bid; "
+                        "check the vendor IDs match between the agents")
     flagged = [f.topic for f in findings if f.needs_human and f.topic.startswith(f"{winner}/")]
     if flagged:
         problems.append(f"Some of {winner}'s own facts need checking first")
@@ -690,9 +715,15 @@ def run(inp: Input) -> AgentOutput[Result]:
     for number, finding in enumerate(findings, start=1):
         finding.finding_id = f"F-{number}"
 
+    # A vendor that fails spec compliance can't win, so it gets no questions. Spec questions count as
+    # decisive for any bid that could still win: if it turns out not to comply, it drops out.
+    contenders = {winner, *rivals}
     questions = [q for v, versions in by_vendor.items() if inp.spec_verdicts.get(v) != "fails"
-                 if (q := _questions(versions[-1], inp.item_id, v in rivals or (v == winner and bool(rivals))
-                                     or versions[-1].extract.base_price is None))]
+                 if (q := _questions(versions[-1], inp.item_id,
+                                     v in rivals or (v == winner and bool(rivals))
+                                     or versions[-1].extract.base_price is None
+                                     or (bool(inp.spec_questions.get(v)) and v in contenders),
+                                     inp.spec_questions.get(v, [])))]
 
     llm = LLMResult(None, calls[0].model, sum(c.cost_usd for c in calls), sum(c.seconds for c in calls))
     result = Result(bids=bids, recommended_vendor_id=winner, reasons=reasons, revisions=revisions,
