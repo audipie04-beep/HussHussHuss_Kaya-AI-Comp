@@ -55,15 +55,22 @@ ACTIONS = {
     "unknown": "Ask the vendor for a lead time",
 }
 
-# TODO (Aditi): use the bid leveler's chosen vendor, lead-time ranges from cited reports, test cases.
+# TODO (Aditi): use the bid leveler's chosen vendor and lead-time ranges from cited reports.
 
 
 def _date(value: str | None) -> date | None:
-    return date.fromisoformat(value.strip()) if value and value.strip() else None
+    """Parse YYYY-MM-DD; blank or malformed values become None (treated as unknown)."""
+    try:
+        return date.fromisoformat(value.strip()) if value and value.strip() else None
+    except ValueError:
+        return None
 
 
 def _weeks(value: str | None) -> float | None:
-    return float(value) if value and value.strip() else None
+    try:
+        return float(value) if value and value.strip() else None
+    except ValueError:
+        return None
 
 
 def run(inp: Input) -> AgentOutput[Result]:
@@ -75,9 +82,11 @@ def run(inp: Input) -> AgentOutput[Result]:
         schedule[row["item_id"]] = (_date(row["need_by_date"]), reader.line_num)
 
     items, findings = [], []
+    ordered_items = set()
     reader = csv.DictReader(orders_doc.pages)
     for row in reader:
         line = reader.line_num
+        ordered_items.add(row["item_id"])
         need_by, schedule_line = schedule.get(row["item_id"], (None, None))
         ordered = _date(row["order_date"])
         low, high = _weeks(row["lead_time_weeks_min"]), _weeks(row["lead_time_weeks_max"])
@@ -109,6 +118,27 @@ def run(inp: Input) -> AgentOutput[Result]:
             confidence=1.0 if risk != "unknown" else 0.5,
             needs_human=risk == "high",
             evidence=evidence,
+        ))
+
+    # Scheduled items with no purchase order at all: nothing is on its way, so flag them.
+    for item_id, (need_by, schedule_line) in schedule.items():
+        if item_id in ordered_items:
+            continue
+        items.append(RiskItem(
+            item_id=item_id, po_id="NONE", vendor_id="NONE", need_by=need_by, arrival_earliest=None,
+            arrival_latest=None, days_late=None, risk="unknown", action="No purchase order found: place the order or confirm one exists",
+        ))
+        findings.append(Finding(
+            finding_id=f"F-{len(findings) + 1}",
+            topic=f"delivery_{item_id}",
+            status="missing",
+            expected=f"on site by {need_by}" if need_by else None,
+            found="no purchase order in orders file",
+            explanation="Item is on the schedule but has no order, so no delivery is expected.",
+            confidence=0.5,
+            needs_human=True,
+            evidence=[Evidence(doc_id="SCHEDULE", file=schedule_doc.path.name, page=schedule_line,
+                               quote=schedule_doc.pages[schedule_line - 1])],
         ))
 
     order = {"high": 0, "unknown": 1, "medium": 2, "low": 3}
