@@ -1,0 +1,28 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+It offers the product in the synthetic datasheet data/datasheets/vendor_a.pdf.
+
+APEX ELECTRIC
+Proposal AE-26-0457
+Date: 2026-11-02
+Re: Project Alpha, Item SWGR-480V-01, Low-Voltage Switchgear
+
+Apex Electric proposes one (1) 480Y/277V, 3-phase, 4-wire, 60 Hz switchgear lineup, 2000A main bus,
+65kA interrupting rating, NEMA 1 indoor enclosure, drawout power circuit breakers.
+Model APX-LV2000-480, per attached submittal.
+
+Total price: $176,400.00 USD, FOB factory.
+
+Included:
+- Factory startup and testing: one (1) trip, two (2) days on site
+- Warranty: 3-year limited parts and labor warranty from shipment date
+
+Lead time: 26 to 28 weeks after approval of drawings.
+
+Notes:
+- Freight to the jobsite is not included.
+- Offloading and rigging by others.
+- Spare parts are not included.
+- Sales and use taxes are not included.
+- Prices are subject to a metals adjustment at time of shipment.
+- Payment terms: net 30 days.
+- This proposal is valid for 30 days.

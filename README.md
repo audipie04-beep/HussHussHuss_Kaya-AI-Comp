@@ -53,7 +53,7 @@ Example inputs:
  "allowance_rates": {"freight": 0.05}}
 ```
 
-For the bid leveler, `revision` and `allowance_rates` are optional. `spec_verdicts` takes the spec compliance agent's `result.verdict` for each vendor (`passes`, `fails` or `needs_review`; anything else is rejected). A vendor that fails is left out of the ranking; one that needs review is flagged if it could still win. Optional `spec_questions` takes that agent's `result.gaps[].question` list for each vendor; they are added to the email drafted for that vendor. Vendor IDs must match between the two agents, or the agent flags it. A full example is in `data/bids/case_01/input.json`. To score it against its answer key: `python -m agents.bid_leveler.eval data/bids/case_01`.
+For the bid leveler, `revision` and `allowance_rates` are optional. `spec_verdicts` takes the spec compliance agent's `result.verdict` for each vendor (`passes`, `fails` or `needs_review`; anything else is rejected). A vendor that fails is left out of the ranking; one that needs review is flagged if it could still win. Optional `spec_questions` takes that agent's `result.gaps[].question` list for each vendor; they are added to the email drafted for that vendor. Optional `spec_documents` takes the datasheet paths the spec agent checked for each vendor (its `product_paths`): the agent checks that the model number each bid names appears in those datasheets, and flags it for a person if not (for any bid that could win, and for any bid left out for failing), because then the spec result may be about a different product. Vendor IDs must match between the two agents, or the agent flags it. Taxes are never estimated (the rate depends on the project), so when a bid that includes tax loses to one that doesn't, the agent flags it and says how small the tax would have to be for the leader to stay cheaper. A full example is in `data/bids/case_01/input.json`; `data/bids/case_05/input.json` also passes the datasheets. To score it against its answer key: `python -m agents.bid_leveler.eval data/bids/case_01`.
 
 How the bid leveler prices an item a bid leaves out (freight, startup, spare parts, ...):
 1. The vendor's own price for it, if the bid gives one (an option or adder), checked against the quote.
@@ -89,22 +89,23 @@ Delivery risk CSV columns:
 
 ## Bid leveler accuracy
 
-Scored with `python -m agents.bid_leveler.eval data/bids/case_0*` against hand-written answer keys (fields, scope items, prices bids give for excluded items, risky terms, revision changes, recommendation, handoff to a person, and whether each quote is really in the bid).
+Scored with `python -m agents.bid_leveler.eval data/bids/case_0*` against hand-written answer keys (fields, scope items, model numbers, prices bids give for excluded items, risky terms, revision changes, recommendation, handoff to a person, and whether each quote is really in the bid).
 
-| Case | What it tests | Gemini Flash (before the latest fixes) | Groq gpt-oss-120b (current version) |
+| Case | What it tests | Gemini 2.5 Flash (current version) | Groq gpt-oss-120b (earlier version) |
 | --- | --- | --- | --- |
-| 1 | Hidden exclusions, short validity, a revision that cuts price but drops startup | 44/44 facts, 44/44 quotes | 44/44 facts, 45/45 quotes |
-| 2 | Real PDFs with tables and fine print, trade jargon, a decoy total, options that price other things, a budgetary estimate | 39/39, 34/34 | 41/42, 32/32: right facts, but no recommendation (a currency gap, fixed since) |
-| 3 | A revision letter that only changes some terms (and prices startup as an adder), contradictions between pages | 40/40, 46/46 | 40/43, 42/42: **wrong winner** (misread V-H's startup as excluded) |
-| 4 | Different equipment (UPS), a failed spec check, a hidden instruction aimed at AI, a near tie | 37/37, 37/37 | 38/40, 33/33: right decision, two terms misread |
+| 1 | Hidden exclusions, short validity, a revision that cuts price but drops startup | 44/44 facts, 41/41 quotes | 44/44 facts, 45/45 quotes |
+| 2 | Real PDFs with tables and fine print, trade jargon, a decoy total, options that price other things, a budgetary estimate | 42/42, 32/32 (also flagged 2 terms as risky that the key doesn't) | 41/42, 32/32: right facts, but no recommendation (a currency gap, fixed since) |
+| 3 | A revision letter that only changes some terms (and prices startup as an adder), contradictions between pages | 43/43, 41/41 | 40/43, 42/42: **wrong winner** (misread V-H's startup as excluded) |
+| 4 | Different equipment (UPS), a failed spec check, a hidden instruction aimed at AI, a near tie | 39/40, 34/34: one risky term missed | 38/40, 33/33: right decision, two terms misread |
+| 5 | Bids for the same products as the spec agent's test datasheets: a vendor that fails spec, one that needs review, tax included in one bid but not another, model numbers checked against the datasheets | 43/43, 35/35 | not run |
 
-- Flash: case 1 is from after the change to price missing items from the bids' own prices; cases 2–4 are from before it. None of the Flash runs includes the latest fixes (PDF tables read row by row, numbers must sit in an exactly copied quote, a currency check). All four need a Flash re-run on the current version once the free tier's 20 requests a day reset.
-- Groq is noticeably less reliable than Gemini on these cases: one wrong winner in four. Use it only when Gemini's daily limit is used up, and check its decisions.
+- Gemini 2.5 Flash: one run per case on 2026-12-05, with every fix in this README. It is not the team default (`gemini-4-hydrogen`), whose free-tier limit was used up that day; Hydrogen has not been measured on this version. Google no longer lists a price for 2.5 Flash, so its `cost_usd` shows 0.
+- Groq: measured before the model-number and tax checks were added. It is noticeably less reliable than Gemini on these cases: one wrong winner in four. Use it only when Gemini's daily limit is used up, and check its decisions.
 - Answers vary between runs of the same model. One Groq run of case 2 picked the wrong winner because PDF tables lost their columns; tables are now read row by row, and later runs got case 2's scope right. Report the worst of several runs, not the best.
-- Every quote in every output was found in its bid. The check ignores case and spacing and allows tiny wording differences (90% the same); a quote that carries a number must match exactly, and the number must be in it. A quote that isn't found is never passed off as true: the finding is flagged for a person.
-- In all four cases the top bids are closer together than the cost of the items they don't price, so the agent hands the decision to a person and drafts the vendor emails. The answer keys expect that.
+- Every quote in every output was found in its bid. The check ignores case and spacing and allows tiny wording differences (90% the same); a quote that carries a number must match exactly, and the number must be in it. A quote that drops or adds a "not" doesn't count either: one copied from just after a negation ("Included: offloading" from "Not included: offloading") or cut from inside a word ("compliant" from "non-compliant") is rejected. A quote that isn't found is never passed off as true: the finding is flagged for a person.
+- In all five cases the top bids are closer together than the cost of the items they don't price, so the agent hands the decision to a person and drafts the vendor emails. The answer keys expect that.
 - A run costs about $0.01–0.04 at paid-tier prices ($0 on the free tiers).
-- We wrote these cases while building the agent, so treat this as a practice score. The honest test is a case written by someone who hasn't seen the agent's instructions.
+- We wrote these cases while building the agent (case 5 after the model-number and tax checks), so treat this as a practice score. The honest test is a case written by someone who hasn't seen the agent's instructions.
 
 ## Repo layout
 
@@ -142,6 +143,7 @@ data/            spec, datasheets, bids, schedule
 Only public documents or files we write ourselves; no confidential client data. Put files in `data/` and record where each one came from (link or "written by us") in this README before submitting.
 
 - `data/bids/case_01/` to `case_04/`: written by us (synthetic bids from fictional companies, each with an answer key in `expected.json` that lists its traps).
+- `data/bids/case_05/`: written by us. Synthetic bids for the same fictional products as the synthetic datasheets `data/datasheets/vendor_a.pdf` to `vendor_c.pdf` (written by Kasak for the spec compliance agent), so the two agents can be tested together on matching documents. Its `spec_verdicts` are what the spec compliance agent returned for those datasheets.
 
 ## Model and cost
 

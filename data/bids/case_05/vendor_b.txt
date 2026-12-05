@@ -1,0 +1,28 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+It offers the product in the synthetic datasheet data/datasheets/vendor_b.pdf.
+
+CRESTLINE POWER
+Quotation CP-Q-88213
+Date: 2026-11-04
+Re: Project Alpha, Item SWGR-480V-01
+
+Crestline Power is pleased to quote one (1) low-voltage switchgear lineup, 480Y/277V, 3-phase, 4-wire,
+2000A silver-plated copper main bus, 65kA, NEMA 1, with digital LSIG trip unit and ERMS on the main breaker.
+Model CLP-SG2000C.
+
+Price: $198,750.00 USD, delivered to jobsite. Price includes state and local sales tax.
+
+Scope of supply includes:
+- Freight to the jobsite
+- Field startup and testing by a factory technician
+- Eight (8) hours of owner training
+- One (1) set of spare fuses
+- Warranty: 5 years parts and labor from commissioning
+
+Lead time: 30 to 32 weeks after approved drawings.
+
+Exclusions and terms:
+- Offloading, rigging and setting in place are not included.
+- Prices are firm.
+- Payment: net 30 days.
+- Quotation valid for 60 days.

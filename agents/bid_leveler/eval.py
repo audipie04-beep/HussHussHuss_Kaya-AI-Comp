@@ -10,13 +10,14 @@ Answer key format: see data/bids/case_01/expected.json. Optional extras:
 - "quoted_adders" per vendor: prices the bid itself gives for items it excludes, e.g. {"spare_parts": 2150}
 - "recommended_vendor_id" can be a list when the answer is a near tie that must go to a person anyway
 - "needs_human": true/false checks whether the agent hands the decision to a person
+- "model_numbers" per vendor: model numbers the bid names, e.g. ["APX-LV2000-480"]
 """
 
 import json
 import sys
 from pathlib import Path
 
-from agents.bid_leveler.agent import Input, Result, run
+from agents.bid_leveler.agent import Input, Result, _alnum, run
 from shared.schemas import AgentOutput
 
 FIELDS = ("base_price", "lead_time_weeks_min", "lead_time_weeks_max", "validity_days")
@@ -43,6 +44,10 @@ def score(output: AgentOutput[Result], expected: dict) -> tuple[dict[str, list[i
         for name, status in want["scope"].items():
             got = bid.scope.get(name) if bid else None
             check("scope", got == status, f"{vendor} {name}: expected {status}, got {got}")
+        for model in want.get("model_numbers", []):
+            got = bid.model_numbers if bid else []
+            check("model_numbers", any(_alnum(model) in _alnum(g) for g in got),
+                  f"{vendor} model number {model} not found; got {got}")
         if "quoted_adders" in want:
             got = bid.quoted_adders if bid else {}
             check("item_prices", got == want["quoted_adders"], f"{vendor} prices for excluded items: expected "

@@ -1,0 +1,14 @@
+{
+  "item_id": "SWGR-480V-01",
+  "bids": [
+    {"vendor_id": "V-A", "path": "data/bids/case_05/vendor_a.txt"},
+    {"vendor_id": "V-B", "path": "data/bids/case_05/vendor_b.txt"},
+    {"vendor_id": "V-C", "path": "data/bids/case_05/vendor_c.txt"}
+  ],
+  "spec_verdicts": {"V-A": "fails", "V-B": "passes", "V-C": "needs_review"},
+  "spec_documents": {
+    "V-A": ["data/datasheets/vendor_a.pdf"],
+    "V-B": ["data/datasheets/vendor_b.pdf"],
+    "V-C": ["data/datasheets/vendor_c.pdf"]
+  }
+}

@@ -23,6 +23,8 @@ Design: a fixed workflow, not a free-roaming agent (Anthropic, "Building effecti
 5. Decide:  code picks the lowest leveled price among bids that don't fail spec compliance. It
             decides on its own only if that bid stays cheapest with every estimate at zero and at
             double; otherwise a person decides, with break-even amounts and questions to send.
+            A person also decides when bids differ on tax (never estimated), or when a bid's model
+            number isn't in the datasheets its spec check used.
 6. Ask:     code lists what each bid leaves out, leaves unclear or doesn't price, and drafts an
             email asking the vendor, marking the questions that could change the recommendation.
 The model never does arithmetic and never picks the winner, so every number can be traced.
@@ -82,6 +84,9 @@ class Input(BaseModel):
     # The spec compliance agent's questions for each vendor (its result.gaps[].question), added to the
     # email this agent drafts for that vendor, so each vendor gets one email.
     spec_questions: dict[str, list[str]] = {}
+    # The datasheets the spec compliance agent checked for each vendor (its product_paths), so this
+    # agent can confirm they describe the model the bid offers: {"V-A": ["data/datasheets/vendor_a.pdf"]}.
+    spec_documents: dict[str, list[str]] = {}
     # Override the fallback estimates, e.g. {"freight": 0.05}
     allowance_rates: dict[str, float] = {}
 
@@ -104,6 +109,7 @@ class LeveledBid(BaseModel):
     validity_days: int | None
     risky_terms: list[str]  # e.g. ["escalation", "validity"]
     spec_verdict: SpecVerdict | None
+    model_numbers: list[str] = []  # model numbers the bid names, each checked to be in the bid
     carried_over: list[str] = []  # facts taken from an earlier revision because this one only amends it
 
 
@@ -175,6 +181,8 @@ class Extract(BaseModel):
     validity_days: int | None = Field(description="Number of days the price is valid")
     scope: list[ScopeItem] = Field(description="Exactly one entry for each scope item")
     terms: list[Term]
+    model_numbers: list[str] = Field(default=[], description="The manufacturer's model or catalog numbers for "
+                                     "the equipment offered, copied exactly from the bid; empty if it names none")
 
 
 SCOPE_LIST = "\n".join(f"- {name}: {desc}" for name, (desc, _) in SCOPE.items())
@@ -274,6 +282,9 @@ def _problems(doc: Document, ex: Extract) -> list[str]:
     problems += [f"{name}: not reported; report every scope item" for name in SCOPE if name not in reported]
     for term in ex.terms:
         check(term.kind, term.quote)
+    for model in ex.model_numbers:
+        if not _model_in(model, doc):
+            problems.append(f'model number "{model}" is not in the document; copy it exactly or leave it out')
     return problems
 
 
@@ -362,6 +373,27 @@ def _in_quote(number: float | None, quote: Quote | None, doc: Document) -> bool:
     return _num(number) in words and any(words in _flat(page) for page in source.pages)
 
 
+def _alnum(text: str) -> str:
+    """Letters and digits only, lower case: 'APX-LV2000 / 480' -> 'apxlv2000480'."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _model_in(model: str, doc: Document) -> bool:
+    """True if a model number is long enough to mean something and the bid really names it."""
+    return len(_alnum(model)) >= 4 and any(_flat(model) in _flat(page) for page in doc.pages)
+
+
+def _product_mismatch(vendor: str, models: list[str], datasheets: list[str]) -> str | None:
+    """Why the datasheets the spec check used may describe a different product than the bid offers.
+
+    Compares letters and digits only, so 'APX-LV2000-480' in a bid matches 'APX LV2000 480' in a datasheet."""
+    text = _alnum(" ".join(page for path in datasheets for page in load(path).pages))
+    if any(_alnum(m) in text for m in models):
+        return None
+    return (f"{vendor}'s bid offers {', '.join(models)}, which doesn't appear in the datasheets its spec check used "
+            f"({', '.join(Path(p).name for p in datasheets)}), so that spec result may be about a different product")
+
+
 def _own_price(item: ScopeItem, doc: Document) -> float | None:
     """The vendor's own price for adding an item, if the number really is in its quote and the bid."""
     price = item.price_if_added
@@ -423,6 +455,7 @@ def _level(bid_file: BidFile, doc: Document, extract: Extract, scope: dict[str, 
         validity_days=extract.validity_days,
         risky_terms=sorted({t.kind for t in extract.terms if t.risky}),
         spec_verdict=spec_verdict, carried_over=carried,
+        model_numbers=[m for m in extract.model_numbers if _model_in(m, doc)],
     )
 
 
@@ -600,6 +633,21 @@ def _recommend(bids: list[LeveledBid]) -> tuple[str | None, list[str], list[str]
                             f"{win.vendor_id} once those items are priced; send the vendor questions first")
         else:
             reasons.append(f"{win.vendor_id} stays cheapest with every estimate at zero or doubled.")
+    # Taxes are never estimated (the rate depends on where the project is), so a bid whose price
+    # includes tax looks dearer than one that leaves it out.
+    tax = {"excluded": "excludes tax", "not_mentioned": "doesn't mention tax", "unclear": "is unclear about tax"}
+    taxed = [b for b in ranked[1:] if b.scope.get("taxes") == "included"]
+    if taxed and win.scope.get("taxes") != "included":
+        closest = taxed[0]
+        gap = (closest.leveled_price - win.leveled_price) / win.leveled_price
+        problems.append(f"{names(b.vendor_id for b in taxed)} include{'s' if len(taxed) == 1 else ''} tax in "
+                        f"the price but {win.vendor_id} {tax.get(win.scope.get('taxes'), 'may not')}; add tax at the project's rate "
+                        f"before comparing: {win.vendor_id} stays cheaper than {closest.vendor_id} only if tax on "
+                        f"its price is under {gap:.1%}")
+    elif win.scope.get("taxes") == "included" and (untaxed := [b.vendor_id for b in ranked[1:]
+                                                                if b.scope.get("taxes") != "included"]):
+        reasons.append(f"{win.vendor_id}'s price includes tax and {names(untaxed)}'s may not, so "
+                       f"{win.vendor_id}'s lead is likely bigger than shown.")
     # Spec status of every bid that could still win, not only the leader's: a runner-up that needs
     # review might win once the missing prices come in.
     contenders = [win, *(b for b in ranked[1:] if b.vendor_id in rivals)]
@@ -698,10 +746,30 @@ def run(inp: Input) -> AgentOutput[Result]:
     bids = sorted((v[-1].leveled for v in by_vendor.values()),
                   key=lambda b: (b.leveled_price is None, b.leveled_price or 0))
     winner, reasons, problems, rivals = _recommend(bids)
-    strays = sorted((set(inp.spec_verdicts) | set(inp.spec_questions)) - set(by_vendor))
+    strays = sorted((set(inp.spec_verdicts) | set(inp.spec_questions) | set(inp.spec_documents))
+                    - set(by_vendor))
     if strays:  # e.g. the spec agent was run with "VA" and the bids say "V-A": that verdict would be lost
         problems.append(f"Spec results were given for {', '.join(strays)}, which has no bid; "
                         "check the vendor IDs match between the agents")
+    # Is each spec result about the product this vendor bid? It matters for bids that could win, and for
+    # bids left out for failing spec compliance: a check of the wrong product could exclude them unfairly.
+    matters = {winner, *rivals, *(v for v, verdict in inp.spec_verdicts.items() if verdict == "fails")}
+    unmatched = [v for v in by_vendor if v in inp.spec_verdicts and v not in inp.spec_documents]
+    for vendor, versions in by_vendor.items():
+        if vendor not in inp.spec_documents:
+            continue
+        read = versions[-1]
+        models = read.leveled.model_numbers
+        if not models:
+            reasons.append(f"{vendor}'s bid names no model number, so we couldn't confirm its spec check "
+                           "used the right datasheets.")
+        elif (why := _product_mismatch(vendor, models, inp.spec_documents[vendor])) and vendor in matters:
+            problems.append(why)
+        elif why:
+            reasons.append(why + ".")
+    if unmatched:
+        reasons.append(f"The datasheets behind the spec results for {', '.join(unmatched)} weren't given, so we "
+                       "couldn't confirm they describe the products bid.")
     flagged = [f.topic for f in findings if f.needs_human and f.topic.startswith(f"{winner}/")]
     if flagged:
         problems.append(f"Some of {winner}'s own facts need checking first")

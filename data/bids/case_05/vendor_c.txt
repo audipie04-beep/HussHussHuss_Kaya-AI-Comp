@@ -1,0 +1,27 @@
+SYNTHETIC SAMPLE BID, written by team HussHussHuss for testing. Company and model names are fictional.
+It offers the product in the synthetic datasheet data/datasheets/vendor_c.pdf.
+
+MERIDIAN SWITCHGEAR
+Quote MS-2026-3390
+Date: 2026-11-05
+Re: Project Alpha, Item SWGR-480V-01
+
+We are pleased to offer one (1) 480Y/277V, 3-phase, 4-wire switchgear lineup, 2000A silver-plated copper
+main bus, 65kA, NEMA 1 indoor enclosure, UL 1066 drawout breakers.
+Model MRD-480-2000.
+
+Price: $189,900.00 USD, freight included to jobsite.
+
+Included in our price:
+- Four (4) hours of owner training
+- Standard manufacturer's warranty
+
+Lead time: 28 to 30 weeks after approved drawings.
+
+Clarifications:
+- Field startup and testing by a factory technician is not included; it can be added for $5,400.00.
+- Offloading and rigging are not included.
+- Sales tax is not included.
+- Prices are firm through shipment.
+- Payment: 25% with order, balance net 30 days.
+- Quote valid for 45 days.

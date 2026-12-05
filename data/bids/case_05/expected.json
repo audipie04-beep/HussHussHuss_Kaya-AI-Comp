@@ -1,0 +1,60 @@
+{
+  "recommended_vendor_id": "V-C",
+  "needs_human": true,
+  "bids": {
+    "V-A": {
+      "base_price": 176400,
+      "lead_time_weeks_min": 26,
+      "lead_time_weeks_max": 28,
+      "validity_days": 30,
+      "model_numbers": ["APX-LV2000-480"],
+      "scope": {
+        "freight": "excluded",
+        "offloading": "excluded",
+        "startup_testing": "included",
+        "training": "not_mentioned",
+        "spare_parts": "excluded",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": ["escalation"]
+    },
+    "V-B": {
+      "base_price": 198750,
+      "lead_time_weeks_min": 30,
+      "lead_time_weeks_max": 32,
+      "validity_days": 60,
+      "model_numbers": ["CLP-SG2000C"],
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "included",
+        "training": "included",
+        "spare_parts": "included",
+        "warranty": "included",
+        "taxes": "included"
+      },
+      "quoted_adders": {},
+      "risky_terms": []
+    },
+    "V-C": {
+      "base_price": 189900,
+      "lead_time_weeks_min": 28,
+      "lead_time_weeks_max": 30,
+      "validity_days": 45,
+      "model_numbers": ["MRD-480-2000"],
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "excluded",
+        "training": "included",
+        "spare_parts": "not_mentioned",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {"startup_testing": 5400},
+      "risky_terms": ["payment"]
+    }
+  }
+}
