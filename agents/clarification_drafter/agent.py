@@ -306,7 +306,8 @@ def _questions_from_bid_output(payload: dict[str, Any], spec_asks: set[str]) -> 
                     continue
                 topic = _bid_topic(text)
                 source = findings.get(f"{vendor_id}/{topic}", {})
-                status = "unpriced" if "cost to add" in text else "missing" if "doesn't mention" in text else "unclear"
+                # "Your bid doesn't mention it. If not, what would it cost to add?" is not stated, not unpriced.
+                status = "missing" if "doesn't mention" in text else "unpriced" if "cost to add" in text else "unclear"
                 priority, blocks = (("blocking" if vq.get("affects_recommendation") else "important"), "commercial_award")
                 if topic in ("lead_time",):
                     priority, blocks = "blocking", "schedule_confirmation"

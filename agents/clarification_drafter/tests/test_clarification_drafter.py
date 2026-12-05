@@ -233,6 +233,10 @@ class RealFormats(unittest.TestCase):
         self.assertEqual(by[("V-B", "bid_leveler", "offloading")].status, "unpriced")
         self.assertEqual(by[("V-B", "bid_leveler", "offloading")].citations[0].file, "vendor_b.txt")
         self.assertIn(("V-C", "bid_leveler", "lead_time"), by)
+        leveler2 = _leveler([{"vendor_id": "V-C", "affects_recommendation": False, "questions": [
+            "Does your price include spare parts or spare fuses? Your bid doesn't mention it. If not, what would it cost to add?"]}])
+        spare = run(Input(bid_outputs=[leveler2])).result.questions
+        self.assertEqual([(q.topic, q.status) for q in spare if q.vendor_id == "V-C"], [("spare_parts", "missing")])
         texts = [q.question for q in out.result.questions]
         self.assertEqual(texts.count("Please confirm your warranty."), 1)  # the spec agent's question, asked once
         self.assertEqual(by[("V-C", "spec_compliance", "warranty")].question, "Please confirm your warranty.")

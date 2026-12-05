@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Five agents, one buying decision</title>
+<style>
+:root {
+  color-scheme: dark;
+  --page: #0b0b0c; --card: #161618; --card-2: #1c1c1f; --raise: #24242a;
+  --line: rgba(255,255,255,.07); --line-2: rgba(255,255,255,.13);
+  --ink: #efefef; --ink-2: #a5a5ab; --ink-3: #6f6f77;
+  --grid: #26262b; --axis: #45454b;
+  --v-a: #338ced; --v-b: #e76624; --v-c: #00a888;
+  --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d; --unk: #7a7a82;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body { margin: 0; background: var(--page); color: var(--ink); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
+.muted { color: var(--ink-2); } .faint { color: var(--ink-3); }
+.num { font-variant-numeric: tabular-nums; }
+button { font: inherit; color: inherit; }
+
+/* nav */
+nav.top { position: sticky; top: 0; z-index: 20; background: rgba(11,11,12,.78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+nav.top .wrap { display: flex; align-items: center; gap: 28px; height: 56px; }
+.brand { font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.brand span { color: var(--ink-3); font-weight: 500; }
+.steps { display: flex; gap: 4px; margin-left: auto; overflow-x: auto; }
+.steps a { color: var(--ink-2); text-decoration: none; font-size: 13px; padding: 6px 12px; border-radius: 999px; white-space: nowrap; transition: background .15s, color .15s; }
+.steps a b { color: var(--ink-3); font-weight: 600; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.steps a:hover { background: var(--card-2); color: var(--ink); }
+.steps a.on { background: var(--raise); color: var(--ink); }
+.steps a.on b { color: var(--ink-2); }
+
+/* hero */
+header.hero { padding: 76px 0 36px; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 12px 5px 10px; }
+.eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px rgba(10,172,35,.18); }
+h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.05; letter-spacing: -.03em; font-weight: 680; margin: 22px 0 16px; }
+.lede { font-size: 18px; color: var(--ink-2); max-width: 760px; margin: 0; }
+.lede b { color: var(--ink); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 36px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+.tile .l { font-size: 13px; color: var(--ink-2); }
+.tile .v { font-size: clamp(20px, 2vw, 28px); white-space: nowrap; font-weight: 640; letter-spacing: -.02em; margin-top: 6px; }
+.tile .s { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+
+/* pipeline */
+.pipe { display: grid; grid-template-columns: 1fr 56px 1fr 56px 1fr 64px 1.08fr; align-items: center; margin: 28px 0 8px; }
+.pipe > .node { min-height: 168px; }
+.pipe > .link { align-self: stretch; }
+.pair { display: grid; grid-template-rows: 1fr 1fr; gap: 12px; }
+.pair .node { padding: 14px 16px; gap: 6px; }
+.pair .node .out { flex: 0 1 auto; }
+.fork { position: relative; align-self: stretch; }
+.fork svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.fork svg path { fill: none; stroke: var(--line-2); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.fork i { position: absolute; right: 6px; border: 4px solid transparent; border-left: 6px solid var(--ink-3); }
+.fork i:nth-of-type(1) { top: calc(25% - 7px); } .fork i:nth-of-type(2) { top: calc(75% - 1px); }
+.fork span { position: absolute; left: 0; right: 0; top: calc(50% - 10px); text-align: center; font-size: 10.5px; color: var(--ink-3); background: var(--page); line-height: 1.25; padding: 2px 0; }
+.node .from { font-size: 11.5px; color: var(--ink-3); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.node .from b { font-weight: 600; color: var(--ink-2); }
+.mini { width: 17px; height: 17px; border-radius: 5px; background: var(--raise); color: var(--ink-2); display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 650; font-style: normal; flex: none; }
+.node { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; text-decoration: none; color: inherit; transition: border-color .15s, transform .15s; display: flex; flex-direction: column; gap: 8px; }
+.node:hover { border-color: var(--line-2); transform: translateY(-2px); }
+.node .k { display: flex; align-items: center; gap: 10px; }
+.badge-n { width: 26px; height: 26px; border-radius: 8px; background: var(--raise); display: grid; place-items: center; font-size: 13px; font-weight: 650; color: var(--ink-2); flex: none; }
+.node h3 { margin: 0; font-size: 15.5px; font-weight: 620; letter-spacing: -.01em; }
+.node .who { font-size: 12.5px; color: var(--ink-3); }
+.node .out { font-size: 13px; color: var(--ink-2); flex: 1; }
+.node .meta { font-size: 12px; color: var(--ink-3); display: flex; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.node.final { background: linear-gradient(180deg, #1d1a12, var(--card)); border-color: rgba(251,179,21,.22); }
+.link { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.link::before { content: ""; position: absolute; left: 6px; right: 10px; top: 50%; height: 1px; background: var(--line-2); }
+.link::after { content: ""; position: absolute; right: 6px; top: calc(50% - 4px); border: 4px solid transparent; border-left: 6px solid var(--ink-3); }
+.link span em { display: block; font-style: normal; }
+.link span { position: relative; z-index: 1; background: var(--page); font-size: 10.5px; color: var(--ink-3); line-height: 1.25; text-align: center; padding: 3px 2px; margin-bottom: 46px; }
+
+/* sections */
+section.stage { padding: 72px 0 24px; border-top: 1px solid var(--line); margin-top: 56px; }
+.sh { display: grid; grid-template-columns: 84px 1fr; gap: 8px 16px; margin-bottom: 28px; }
+.sh .n { font-size: 44px; font-weight: 300; color: var(--ink-3); line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.sh h2 { margin: 0; font-size: 30px; letter-spacing: -.02em; font-weight: 650; line-height: 1.15; }
+.sh .who { font-size: 13.5px; color: var(--ink-3); margin-top: 6px; }
+.sh p { grid-column: 2; margin: 4px 0 0; color: var(--ink-2); max-width: 760px; font-size: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px; }
+.card h4 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.005em; }
+.card .sub { font-size: 13px; color: var(--ink-2); margin: 4px 0 0; max-width: 720px; }
+.gets { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
+.gets .lbl { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-right: 4px; }
+.pill { display: inline-flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 13px; }
+.pill .faint { font-size: 12.5px; }
+.vdot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 560; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--raise); white-space: nowrap; }
+.chip i { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 800; color: #fff; }
+.chip i.warn { color: #0b0b0b; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.sticky { position: sticky; top: 76px; }
+
+/* spec matrix */
+.matrix { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 16px; }
+.matrix th { font-weight: 500; font-size: 12.5px; color: var(--ink-2); text-align: center; padding: 0 4px 12px; vertical-align: bottom; }
+.matrix th:first-child { text-align: left; }
+.matrix th .vh { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.matrix th .vh b { color: var(--ink); font-weight: 620; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+.matrix td { border-top: 1px solid var(--line); padding: 5px 4px; text-align: center; }
+.matrix td:first-child { text-align: left; font-size: 13.5px; color: var(--ink); padding-right: 12px; }
+.matrix tfoot td { border-top: 1px solid var(--line-2); padding-top: 14px; }
+.cell { width: 34px; height: 34px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; display: inline-grid; place-items: center; transition: background .12s; }
+.cell:hover { background: var(--raise); }
+.cell.sel { background: var(--raise); box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.dotc { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; }
+.dotc.warn { color: #0b0b0b; }
+.dotc.none { background: transparent; color: var(--ink-3); border: 1px dashed var(--axis); font-weight: 500; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; font-size: 12.5px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .dotc { width: 16px; height: 16px; font-size: 9.5px; }
+
+/* evidence */
+.ev h3 { margin: 8px 0 10px; font-size: 20px; letter-spacing: -.01em; font-weight: 640; }
+.ev .vline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.ev p { margin: 12px 0 16px; color: var(--ink-2); font-size: 14px; }
+.q { border-left: 2px solid var(--line-2); padding: 2px 0 2px 14px; margin: 14px 0; }
+.q .src { font-size: 11.5px; color: var(--ink-3); letter-spacing: .04em; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.q .src b { color: var(--ink-2); font-weight: 600; letter-spacing: .08em; }
+.q blockquote { margin: 6px 0 0; font-size: 14px; color: var(--ink); font-family: ui-serif, Georgia, serif; font-style: italic; line-height: 1.5; }
+.ok { color: #53c556; font-weight: 600; letter-spacing: 0; }
+.bad { color: #eb6263; font-weight: 600; }
+
+/* price chart + tables */
+.chartbox { margin-top: 14px; position: relative; }
+svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+svg text.halo { paint-order: stroke; stroke: var(--card); stroke-width: 5px; stroke-linejoin: round; }
+.tblwrap { overflow-x: auto; }
+.tbl th, .tbl td { white-space: nowrap; }
+.tbl { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13.5px; }
+.tbl th { text-align: right; font-weight: 500; color: var(--ink-3); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.tbl td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.tbl th:first-child, .tbl td:first-child { text-align: left; }
+.tbl tr.out td { color: var(--ink-3); }
+.tbl tr:last-child td { border-bottom: 0; }
+.scope td { text-align: left; }
+.scope td:first-child { color: var(--ink); white-space: nowrap; }
+.sc { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 4px 10px 4px 5px; border-radius: 999px; background: var(--card-2); border: 1px solid var(--line); cursor: default; white-space: nowrap; }
+.sc .dotc { width: 17px; height: 17px; font-size: 10px; }
+.sc em { font-style: normal; color: var(--ink-3); }
+.col-out { opacity: .5; }
+.stack { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.card { min-width: 0; }
+
+/* delivery */
+.whatif { display: grid; grid-template-columns: auto 1fr; gap: 6px 22px; align-items: center; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.whatif .big { font-size: 20px; font-weight: 640; letter-spacing: -.01em; white-space: nowrap; }
+.whatif .tag { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; margin-left: 8px; vertical-align: 3px; }
+.tag.real { background: rgba(10,172,35,.15); color: #53c556; }
+.tag.hypo { background: rgba(251,179,21,.14); color: var(--warn); }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 4px; background: var(--raise); outline: none; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); border: 4px solid var(--page); box-shadow: 0 0 0 1px var(--line-2); cursor: pointer; }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 4px solid var(--page); cursor: pointer; }
+.whatif .note { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-3); }
+.callout { display: flex; gap: 14px; align-items: flex-start; margin-top: 16px; background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+.callout p { margin: 0; font-size: 14px; color: var(--ink); }
+.callout .who { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
+.leads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.lead { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.lead .top { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.lead .wk { font-size: 22px; font-weight: 640; letter-spacing: -.01em; margin: 4px 0 2px; }
+.lead blockquote { margin: 0; font-size: 12.5px; color: var(--ink-2); font-family: ui-serif, Georgia, serif; font-style: italic; }
+.lead.out { opacity: .55; }
+
+/* product discovery */
+.cands { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.cand .ch { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.cand .mk { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 8px; }
+.cand .mk b { color: var(--ink); font-weight: 600; }
+.cand h3 { margin: 2px 0 2px; font-size: 26px; letter-spacing: -.02em; font-weight: 660; }
+.cand .file { font-size: 12.5px; color: var(--ink-3); }
+.counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 18px 0 12px; }
+.counts > div { background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.counts .cv { font-size: 22px; font-weight: 640; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.counts .cl { font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.counts .cl .dotc { width: 15px; height: 15px; font-size: 9px; }
+.strip { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.strip .dotc { width: 18px; height: 18px; font-size: 10px; cursor: default; }
+.cand h5 { margin: 18px 0 8px; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+.gaps { display: flex; flex-wrap: wrap; gap: 6px; }
+.caution { margin-top: 16px; background: rgba(251,179,21,.07); border: 1px solid rgba(251,179,21,.22); border-radius: 14px; padding: 14px 16px; font-size: 13.5px; }
+.caution .who { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--warn); margin-bottom: 4px; font-weight: 600; }
+.caution p { margin: 0 0 4px; color: var(--ink); }
+.caution .q { margin: 10px 0 0; }
+.scopebar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -6px 0 18px; font-size: 12.5px; color: var(--ink-3); }
+.scopebar code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--ink-2); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; }
+.scopebar s { color: var(--ink-3); }
+
+/* clarification drafter */
+.qgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.qcol { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; cursor: pointer; transition: border-color .15s; text-align: left; }
+.qcol:hover { border-color: var(--line-2); }
+.qcol.on { border-color: var(--ink-2); }
+.qcol .qh { display: flex; align-items: center; gap: 8px; padding: 2px 4px 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.qcol .qh b { font-weight: 620; }
+.qcol .qh .faint { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qcol .qh .cnt { margin-left: auto; font-size: 12px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qrow { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 4px; border-radius: 10px; font-size: 13.5px; }
+.qrow:hover { background: var(--card-2); }
+.qrow .dotc { width: 18px; height: 18px; font-size: 10px; }
+.qrow .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrow .tt em { font-style: normal; color: var(--ink-3); font-size: 12.5px; margin-left: 6px; }
+.qlegend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0 16px; font-size: 12.5px; color: var(--ink-2); }
+.qlegend span { display: inline-flex; align-items: center; gap: 6px; }
+.qlegend .dotc { width: 16px; height: 16px; font-size: 9.5px; }
+
+/* decision */
+.verdict { display: flex; gap: 22px; align-items: center; background: linear-gradient(135deg, #221d10, #161618 60%); border: 1px solid rgba(251,179,21,.22); border-radius: 20px; padding: 26px 28px; }
+.verdict .ic { width: 52px; height: 52px; border-radius: 16px; background: rgba(251,179,21,.14); display: grid; place-items: center; font-size: 26px; color: var(--warn); flex: none; font-weight: 800; }
+.verdict h3 { margin: 0; font-size: 24px; letter-spacing: -.02em; font-weight: 660; }
+.verdict p { margin: 4px 0 0; color: var(--ink-2); }
+.reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.reason { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+.reason .tagline { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); letter-spacing: .02em; margin-bottom: 8px; }
+.reason .tagline .badge-n { width: 22px; height: 22px; font-size: 11.5px; border-radius: 7px; }
+.reason p { margin: 0; font-size: 14.5px; }
+.tabs { display: flex; gap: 6px; margin: 16px 0 12px; flex-wrap: wrap; }
+.tabs button { background: transparent; border: 1px solid var(--line-2); border-radius: 999px; padding: 6px 14px; font-size: 13px; color: var(--ink-2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.tabs button.on { background: var(--ink); color: #0b0b0b; border-color: var(--ink); }
+pre.mail { margin: 0; white-space: pre-wrap; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.8px; line-height: 1.6; background: var(--card-2); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; color: #dcdcdf; max-height: 380px; overflow: auto; }
+.notes { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.notes li { font-size: 13px; color: var(--ink-2); padding-left: 18px; position: relative; }
+.notes li::before { content: ""; position: absolute; left: 3px; top: 9px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }
+footer { padding: 56px 0 72px; color: var(--ink-3); font-size: 12.5px; }
+
+/* tooltip */
+#tip { position: fixed; z-index: 50; pointer-events: none; max-width: 340px; background: #232328; border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 14px; font-size: 12.5px; line-height: 1.5; box-shadow: 0 12px 32px rgba(0,0,0,.45); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+#tip.on { opacity: 1; transform: none; }
+#tip .t { font-weight: 620; font-size: 13px; margin-bottom: 4px; }
+#tip .r { display: flex; justify-content: space-between; gap: 18px; color: var(--ink-2); }
+#tip .r b { color: var(--ink); font-weight: 560; font-variant-numeric: tabular-nums; }
+#tip blockquote { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line-2); font-family: ui-serif, Georgia, serif; font-style: italic; color: var(--ink); }
+#tip .src { color: var(--ink-3); font-size: 11.5px; margin-top: 3px; }
+
+@media (max-width: 1240px) { .brand span { display: none; } }
+@media (max-width: 1100px) {
+  .tiles { grid-template-columns: 1fr 1fr; }
+  .pipe { grid-template-columns: 1fr; gap: 0; }
+  .pair { grid-template-rows: auto; gap: 10px; }
+  .cands { grid-template-columns: 1fr; }
+  .pipe > .node { min-height: 0; }
+  .pair .node { padding: 14px 18px; }
+  .fork { height: 38px; }
+  .fork svg, .fork i:nth-of-type(2) { display: none; }
+  .fork::before { content: ""; position: absolute; left: 30px; top: 4px; bottom: 4px; width: 1px; background: var(--line-2); }
+  .fork i:nth-of-type(1) { right: auto; left: 26px; top: auto; bottom: 0; border: 4px solid transparent; border-top: 6px solid var(--ink-3); }
+  .fork span { left: 46px; right: auto; top: 10px; background: transparent; text-align: left; font-size: 11px; }
+  .node { flex-direction: row; align-items: center; gap: 20px; padding: 14px 18px; }
+  .node .k { width: 210px; flex: none; }
+  .node .meta { border-top: 0; padding-top: 0; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+  .link { height: 38px; align-items: flex-start; }
+  .link::before { left: 30px; right: auto; top: 4px; bottom: 4px; width: 1px; height: auto; }
+  .link::after { right: auto; left: 26px; top: auto; bottom: 0; border: 4px solid transparent; border-top: 6px solid var(--ink-3); }
+  .link span { margin: 0 0 0 46px; background: transparent; text-align: left; font-size: 11px; }
+  .link span em { display: inline; }
+  .link span em + em::before { content: " · "; }
+}
+@media (max-width: 820px) {
+  .node { flex-direction: column; align-items: stretch; }
+  .node .k { width: auto; }
+  .node .meta { flex-direction: row; align-items: center; }
+  .grid2, .reasons, .leads, .cands, .qgrid { grid-template-columns: 1fr; }
+  .sticky { position: static; }
+  .steps a span { display: none; }
+}
+@media (max-width: 560px) {
+  .wrap { padding: 0 18px; }
+  .tiles, .counts { grid-template-columns: 1fr 1fr; }
+  .tile { padding: 14px 16px; min-width: 0; }
+  .tile .v { white-space: normal; }
+  .cand .ch { flex-wrap: wrap; }
+  .whatif { grid-template-columns: minmax(0, 1fr); }
+  .whatif .big { white-space: normal; }
+  .matrix th .vh span { display: none; }
+  .matrix td:first-child { font-size: 12.5px; }
+  .matrix tfoot .chip { flex-direction: column; white-space: normal; text-align: center; padding: 5px 6px; border-radius: 10px; font-size: 11px; line-height: 1.2; }
+  .matrix th, .matrix td { padding-left: 2px; padding-right: 2px; }
+  .sh { grid-template-columns: 1fr; }
+  .sh .n { font-size: 32px; }
+  .sh p { grid-column: 1; }
+}
+</style>
+</head>
+<body>
+<nav class="top"><div class="wrap">
+  <div class="brand">HussHussHuss <span>· Kaya AI Grand Challenge, Track 03</span></div>
+  <div class="steps">
+    <a href="#spec"><b>01</b><span>Spec</span></a>
+    <a href="#leveler"><b>02</b><span>Prices</span></a>
+    <a href="#delivery"><b>03</b><span>Delivery</span></a>
+    <a href="#discovery"><b>04</b><span>Alternatives</span></a>
+    <a href="#drafter"><b>05</b><span>Questions</span></a>
+    <a href="#decision"><b>06</b><span>Decision</span></a>
+  </div>
+</div></nav>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow"><i></i><span id="eyebrow"></span></div>
+    <h1>Five agents.<br>One buying decision.</h1>
+    <p class="lede" id="lede"></p>
+    <div class="tiles" id="tiles"></div>
+    <div class="pipe" id="pipe"></div>
+  </header>
+
+  <section class="stage" id="spec">
+    <div class="sh"><div class="n">01</div><div><h2>Does each product meet the spec?</h2><div class="who">Spec compliance agent · Kasak · AI model reads, code checks</div></div>
+      <p>It reads the project spec and each vendor's datasheet, checks every requirement, and quotes both documents. Code then confirms each quote is really there before the result counts.</p></div>
+    <div class="grid2">
+      <div class="card"><h4>Requirements checked, by vendor</h4><p class="sub">Click any mark to see the words behind it.</p>
+        <table class="matrix" id="matrix"></table>
+        <div class="legend" id="spec-legend"></div>
+      </div>
+      <div class="card ev sticky" id="evidence"></div>
+    </div>
+  </section>
+
+  <section class="stage" id="leveler">
+    <div class="sh"><div class="n">02</div><div><h2>Which bid is really cheapest?</h2><div class="who">Bid leveler · Aditya · AI model reads, code levels and decides</div></div>
+      <p>It reads each bid, prices what the bid leaves out (the vendor's own price first, then other vendors' prices, then a rule of thumb) and ranks the bids on equal terms, using agent 1's verdicts.</p></div>
+    <div class="gets" id="lev-gets"></div>
+    <div class="stack">
+      <div class="card"><h4>Leveled price</h4>
+        <p class="sub">The dot is the bid's price once every item is included. The line runs from every estimate at zero to every estimate at double. Hover for the breakdown.</p>
+        <div class="chartbox" id="price"></div>
+        <div class="tblwrap"><table class="tbl" id="price-table"></table></div>
+      </div>
+      <div class="card"><h4>What each bid includes</h4><p class="sub">Hover any item for the bid's own words.</p>
+        <div class="tblwrap"><table class="tbl scope" id="scope"></table></div></div>
+    </div>
+  </section>
+
+  <section class="stage" id="delivery">
+    <div class="sh"><div class="n">03</div><div><h2>Will it arrive in time?</h2><div class="who">Delivery risk agent · Aditi · date math, no AI model</div></div>
+      <p>It takes each bid's lead time from agent 2, works out when the equipment would arrive if ordered today, and compares that with the need-by date in the project schedule.</p></div>
+    <div class="gets"><span class="lbl">Gets from agent 2</span></div>
+    <div class="leads" id="leads"></div>
+    <div class="card"><h4 id="tl-title"></h4>
+      <p class="sub">The thin line is the lead time; the bar is the arrival window. The yellow band is the 14-day safety buffer before the need-by date.</p>
+      <div class="chartbox" id="timeline"></div>
+      <div class="whatif">
+        <div class="big" id="need-label"></div>
+        <input type="range" id="need" min="0" step="1" aria-label="Need-by date">
+        <div class="note">Only 1 Mar 2027 is in our data (schedule.csv). Drag to try later need-by dates: each position is a real run of the delivery agent on a made-up schedule, to show how its answer changes.</div>
+      </div>
+      <div class="callout" id="choice"></div>
+    </div>
+  </section>
+
+  <section class="stage" id="discovery">
+    <div class="sh"><div class="n">04</div><div><h2>Is there a product that would work instead?</h2><div class="who">Product discovery · Kasak · searches our catalog; agent 1 checks every find</div></div>
+      <p>When a bid fails the spec or can't arrive in time, it looks for other products, only in datasheets we downloaded, never the open web. No product can be suggested until the spec agent has checked it, and maker and model are copied from the datasheet with their page.</p></div>
+    <div class="gets" id="disc-gets"></div>
+    <div class="scopebar" id="disc-scope"></div>
+    <div class="cands" id="cands"></div>
+    <div class="callout" id="disc-out"></div>
+  </section>
+
+  <section class="stage" id="drafter">
+    <div class="sh"><div class="n">05</div><div><h2>What do we still need to ask each vendor?</h2><div class="who">Clarification drafter · Kasak · no AI model, built from the other agents' findings</div></div>
+      <p>It collects the open questions from agents 1, 2 and 3, drops repeats, puts blocking questions first and writes one email per vendor. It cites only quotes that code found in the documents, and a person approves every email before it goes out.</p></div>
+    <div class="gets" id="draft-gets"></div>
+    <div class="qgrid" id="qgrid"></div>
+    <div class="qlegend" id="qlegend"></div>
+    <div class="card"><h4 id="mail-title"></h4>
+      <p class="sub">Click a vendor above or a tab here. The text is exactly what the drafter wrote.</p>
+      <div class="tabs" id="tabs"></div><pre class="mail" id="mail"></pre></div>
+  </section>
+
+  <section class="stage" id="decision">
+    <div class="sh"><div class="n">06</div><div><h2>The decision</h2><div class="who">All five agents, combined</div></div>
+      <p>No agent picks a vendor on its own when the evidence is close. Each one says why a person should look, in its own words.</p></div>
+    <div class="verdict" id="verdict"></div>
+    <div class="reasons" id="reasons"></div>
+    <ul class="notes" id="notes"></ul>
+  </section>
+</div>
+<footer><div class="wrap">Synthetic test case written by team HussHussHuss; the three bidders and their model numbers are fictional. The ABB and Siemens datasheets in section 04 are real public documents. Generated from the agents' saved JSON outputs.</div></footer>
+<div id="tip"></div>
+
+<script>
+const D = __DATA__;
+const $ = s => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, html) => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (html !== undefined) e.innerHTML = html; return e; };
+const sv = (tag, attrs = {}, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const money = n => "$" + Math.round(n).toLocaleString("en-US");
+const money2 = n => "$" + n.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const kmoney = n => "$" + Math.round(n / 1000) + "K";
+const day = s => new Date(s + "T00:00:00");
+const fdate = (s, o = {day: "numeric", month: "short", year: "numeric"}) => day(s).toLocaleDateString("en-GB", o);
+const VC = {"V-A": "var(--v-a)", "V-B": "var(--v-b)", "V-C": "var(--v-c)"};
+const NAME = Object.fromEntries(D.vendors.map(v => [v.id, v.name]));
+const vdot = v => `<span class="vdot" style="background:${VC[v]}"></span>`;
+// status vocabulary: color + icon + label, never color alone
+const ST = {
+  complies: ["good", "✓", "Complies"], deviates: ["crit", "✕", "Deviates"], unclear: ["warn", "?", "Unclear"], missing: ["warn", "–", "Not stated"],
+  passes: ["good", "✓", "Passes"], fails: ["crit", "✕", "Fails spec"], needs_review: ["warn", "!", "Needs review"],
+  low: ["good", "✓", "Low risk"], medium: ["warn", "!", "Medium risk"], high: ["crit", "✕", "High risk"], unknown: ["unk", "?", "Unknown"],
+  full: ["good", "✓", "Full match"], partial: ["warn", "!", "Partial match"], none: ["crit", "✕", "No match"],
+  blocking: ["crit", "!", "Blocking"], important: ["warn", "i", "Important"], minor: ["unk", "·", "Minor"],
+  late: ["crit", "✕", "Late"], unpriced: ["warn", "$", "Not priced"], contradiction: ["crit", "≠", "Contradiction"],
+};
+const AGENT = {1: "Spec compliance", 2: "Bid leveler", 3: "Delivery risk", 4: "Product discovery", 5: "Clarification drafter"};
+const mini = n => `<i class="mini" title="${AGENT[n]}">${n}</i>`;
+const colorOf = k => `var(--${ST[k][0]})`;
+const dotc = k => `<span class="dotc ${ST[k][0]}" style="background:${colorOf(k)}">${ST[k][1]}</span>`;
+const chip = (k, label) => `<span class="chip"><i class="${ST[k][0]}" style="background:${colorOf(k)}">${ST[k][1]}</i>${esc(label ?? ST[k][2])}</span>`;
+const quoteHTML = (kind, e) => `<div class="q"><div class="src"><b>${kind}</b>${esc(e.file)}${e.page ? " · p." + e.page : ""}${e.verified ? '<span class="ok">✓ found in the document</span>' : '<span class="bad">✕ not found</span>'}</div><blockquote>“${esc(e.quote)}”</blockquote></div>`;
+
+// ---------- tooltip ----------
+const tip = $("#tip");
+function bindTip(node, html) {
+  node.addEventListener("mouseenter", () => { tip.innerHTML = typeof html === "function" ? html() : html; tip.classList.add("on"); });
+  node.addEventListener("mousemove", ev => {
+    const r = tip.getBoundingClientRect(); let x = ev.clientX + 16, y = ev.clientY + 16;
+    if (x + r.width > innerWidth - 12) x = ev.clientX - r.width - 16;
+    if (y + r.height > innerHeight - 12) y = ev.clientY - r.height - 16;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  });
+  node.addEventListener("mouseleave", () => tip.classList.remove("on"));
+}
+addEventListener("scroll", () => tip.classList.remove("on"), {passive: true});
+const tipQuote = e => e ? `<blockquote>“${esc(e.quote)}”</blockquote><div class="src">${esc(e.file)}${e.page ? " · p." + e.page : ""} · ${e.verified ? "found in the document" : "NOT found"}</div>` : "";
+
+// ---------- derived ----------
+const L = D.leveler, S = D.spec, DL = D.delivery, PD = D.discovery, CD = D.drafter;
+const contenders = L.bids.filter(b => b.spec !== "fails").sort((a, b) => a.leveled - b.leveled);
+const leftOut = L.bids.filter(b => b.spec === "fails");
+const ranked = [...contenders, ...leftOut];
+const lead = contenders[0], second = contenders[1];
+const gap = (second.leveled - lead.leveled) / lead.leveled;
+const realRun = DL.runs.find(r => r.real);
+const specQuotes = Object.values(S.vendors).reduce((a, v) => [a[0] + v.quotes.verified, a[1] + v.quotes.total], [0, 0]);
+const specTime = Object.values(S.vendors).reduce((a, v) => a + v.time, 0);
+
+// ---------- hero ----------
+$("#eyebrow").textContent = `Live run · ${fdate(D.today)} · ${L.model} · case 5`;
+$("#lede").innerHTML = `Five agents pass their results to each other to choose a vendor for <b>${D.item}</b>, 480 V, 2000 A switchgear, from <b>${D.vendors.length} bids</b>: they check the spec, level the prices, check delivery, look for a product that would work instead, and draft the questions each vendor still has to answer. Every answer carries the exact words it came from.`;
+const blocking = CD.questions.filter(q => q.priority === "blocking").length;
+const tiles = [
+  ["Quotes found in their documents", `${D.totals.quotes_found} / ${D.totals.quotes_total}`, "checked by code, not by the model"],
+  ["Model time, all agents", `${Math.round(D.totals.model_time)} s`, `spec ${specTime.toFixed(0)} · leveler ${L.time.toFixed(0)} · discovery ${PD.time.toFixed(0)} · others 0`],
+  ["Questions for vendors", `${CD.questions.length} in ${CD.emails.length} emails`, `${blocking} blocking · a person approves each email`],
+  ["Outcome", "A person decides", `${L.human.length + 3} reasons, each from an agent`],
+];
+$("#tiles").innerHTML = tiles.map(([l, v, s]) => `<div class="tile"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+const verdictLine = D.vendors.map(v => `${v.id} ${ST[S.vendors[v.id].verdict][2].toLowerCase()}`).join(" · ");
+const bestAlt = PD.alternatives[0];
+const nodes = [
+  ["1", "Spec compliance", "Kasak · AI model", verdictLine, [`${specQuotes[0]}/${specQuotes[1]} quotes found`, `${specTime.toFixed(0)} s`], "#spec", null],
+  ["2", "Bid leveler", "Aditya · AI model", `${lead.id} lowest at ${money(lead.leveled)}, ${(gap * 100).toFixed(1)}% under ${second.id}; ${leftOut.map(b => b.id).join(", ")} left out`, [`${L.quotes.verified}/${L.quotes.total} quotes found`, `${L.time.toFixed(0)} s`], "#leveler", null],
+  ["3", "Delivery risk", "Aditi · date math", realRun.choice.status === "complies" ? `${lead.id} arrives in time` : `No bid arrives by ${fdate(realRun.need_by)} if ordered today`, [`${realRun.quotes.verified}/${realRun.quotes.total} quotes found`, "instant"], "#delivery", null],
+  ["4", "Product discovery", "Kasak · AI model", PD.alternatives.some(a => a.match === "full") ? `Full match: ${bestAlt.manufacturer} ${bestAlt.model}` : `No full match; closest is ${bestAlt.manufacturer} ${bestAlt.model}`, [`${PD.quotes.verified}/${PD.quotes.total} quotes found`, `${PD.time.toFixed(0)} s`], "#discovery", [1, 3]],
+  ["5", "Clarification drafter", "Kasak · no AI model", `${CD.questions.length} questions in ${CD.emails.length} emails, ${blocking} blocking`, [`${CD.questions.flatMap(q => q.citations).length} citations, all found`, "instant"], "#drafter", [1, 2, 3]],
+];
+const flows = [["verdicts", "questions", "datasheets"], ["lead times", "prices", "verdicts"]];
+const nodeHTML = ([n, t, who, out, meta, href, from]) =>
+  `<a class="node" href="${href}"><div class="k"><span class="badge-n">${n}</span><div><h3>${t}</h3><div class="who">${who}</div></div></div><div class="out">${esc(out)}</div>` +
+  (from ? `<div class="from">Uses ${from.map(mini).join("")}</div>` : "") + `<div class="meta">${meta.map(m => `<span>${m}</span>`).join("")}</div></a>`;
+$("#pipe").innerHTML = nodes.slice(0, 3).map((nd, i) => nodeHTML(nd) + (i < 2 ? `<div class="link"><span>${flows[i].map(f => `<em>${f}</em>`).join("")}</span></div>` : "")).join("") +
+  `<div class="fork" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M6 50 C 50 50, 50 25, 90 25"/><path d="M6 50 C 50 50, 50 75, 90 75"/></svg><i></i><i></i><span>then, in parallel</span></div>` +
+  `<div class="pair">${nodes.slice(3).map(nodeHTML).join("")}</div>`;
+
+// ---------- 01 spec ----------
+const V = D.vendors.map(v => v.id);
+let selected = null;
+function showEvidence(ri, v) {
+  const row = S.rows[ri], c = row.cells[v];
+  document.querySelectorAll(".cell.sel").forEach(n => n.classList.remove("sel"));
+  const btn = document.querySelector(`.cell[data-r="${ri}"][data-v="${v}"]`); if (btn) btn.classList.add("sel");
+  selected = [ri, v];
+  const sheet = c && c.evidence.length ? c.evidence.map(e => quoteHTML("Datasheet", e)).join("") : `<div class="q"><div class="src"><b>Datasheet</b></div><blockquote style="font-style:normal;font-family:inherit;color:var(--ink-2)">No quote: the datasheet doesn't state this.</blockquote></div>`;
+  $("#evidence").innerHTML = `<div class="vline">${vdot(v)}<b style="color:var(--ink)">${v}</b> ${esc(NAME[v])}</div>
+    <h3>${esc(row.label)}</h3>${c ? chip(c.status) : chip("unknown", "Not checked in this run")}
+    <p>${esc(c ? c.explanation : "This requirement wasn't extracted in this vendor's run.")}</p>
+    ${row.spec ? quoteHTML("Spec", row.spec) : ""}${c ? sheet : ""}`;
+}
+(function matrix() {
+  const head = `<thead><tr><th>Requirement</th>${V.map(v => `<th><div class="vh"><b>${vdot(v)}${v}</b><span>${esc(NAME[v])}</span></div></th>`).join("")}</tr></thead>`;
+  const body = S.rows.map((r, ri) => `<tr><td>${esc(r.label)}</td>${V.map(v => {
+    const c = r.cells[v];
+    return `<td><button class="cell" data-r="${ri}" data-v="${v}" aria-label="${esc(r.label)}, ${v}: ${c ? ST[c.status][2] : "not checked"}">${c ? dotc(c.status) : '<span class="dotc none">·</span>'}</button></td>`;
+  }).join("")}</tr>`).join("");
+  const foot = `<tfoot><tr><td><span class="muted" style="font-size:12.5px">Verdict</span></td>${V.map(v => `<td>${chip(S.vendors[v].verdict)}</td>`).join("")}</tr></tfoot>`;
+  $("#matrix").innerHTML = head + "<tbody>" + body + "</tbody>" + foot;
+  document.querySelectorAll(".cell").forEach(b => b.addEventListener("click", () => showEvidence(+b.dataset.r, b.dataset.v)));
+  $("#spec-legend").innerHTML = ["complies", "deviates", "unclear", "missing"].map(k => `<span>${dotc(k)}${ST[k][2]}</span>`).join("") + `<span><span class="dotc none" style="width:16px;height:16px">·</span>Not checked in that run</span>`;
+  // open on the first problem found
+  for (const v of V) { const ri = S.rows.findIndex(r => r.cells[v] && r.cells[v].status === "deviates"); if (ri >= 0) { showEvidence(ri, v); return; } }
+  showEvidence(0, V[0]);
+})();
+
+// ---------- 02 leveler ----------
+const effect = {fails: "left out of the ranking", needs_review: "ranked, flagged if it could win", passes: "ranked"};
+$("#lev-gets").innerHTML = `<span class="lbl">Gets from agent 1</span>` + V.map(v => `<span class="pill">${vdot(v)}<b>${v}</b>${chip(S.vendors[v].verdict)}<span class="faint">→ ${effect[S.vendors[v].verdict]}</span></span>`).join("") +
+  (L.models_match ? `<span class="pill">${dotc("complies")}<span>Model numbers in every bid match the datasheets agent 1 checked</span></span>` : "");
+
+function priceChart() {
+  const box = $("#price"); box.innerHTML = "";
+  const W = box.clientWidth, narrow = W < 640, left = narrow ? 64 : 168, right = narrow ? 128 : 190, top = 40, rowH = 58, gapH = 26;
+  const H = top + rowH * ranked.length + gapH + 34;
+  const lo = Math.floor(Math.min(...L.bids.map(b => b.low)) / 5000) * 5000, hi = Math.ceil(Math.max(...L.bids.map(b => b.high)) / 5000) * 5000 + 5000;
+  const x = v => left + (v - lo) / (hi - lo) * (W - left - right);
+  const yOf = i => top + rowH * i + rowH / 2 + (i >= contenders.length ? gapH : 0);
+  const s = sv("svg", {width: W, height: H, role: "img", "aria-label": "Leveled price per bid with estimate range"});
+  for (let t = lo; t <= hi; t += (narrow ? 10000 : 5000)) {
+    s.append(sv("line", {x1: x(t), x2: x(t), y1: top - 10, y2: H - 30, stroke: "var(--grid)", "stroke-width": 1}));
+    s.append(sv("text", {x: x(t), y: H - 10, "text-anchor": "middle", "font-size": 11.5, fill: "var(--ink-3)", class: "num"}, kmoney(t)));
+  }
+  // overlap of the top two ranges: either could end up cheaper
+  const o1 = Math.max(lead.low, second.low), o2 = Math.min(lead.high, second.high);
+  if (o2 > o1) {
+    s.append(sv("rect", {x: x(o1), width: x(o2) - x(o1), y: top - 6, height: rowH * 2 + 4, rx: 8, fill: "rgba(251,179,21,.07)", stroke: "rgba(251,179,21,.25)", "stroke-width": 1}));
+    s.append(sv("text", {x: (x(o1) + x(o2)) / 2, y: top - 16, "text-anchor": "middle", "font-size": 11.5, fill: "var(--warn)"}, "ranges overlap: either could end up cheaper"));
+  }
+  s.append(sv("line", {x1: 16, x2: W - 16, y1: top + rowH * contenders.length + gapH / 2, y2: top + rowH * contenders.length + gapH / 2, stroke: "var(--line-2)", "stroke-width": 1}));
+  ranked.forEach((b, i) => {
+    const y = yOf(i), out = b.spec === "fails", g = sv("g", {opacity: out ? .42 : 1});
+    g.append(sv("circle", {cx: 22, cy: y - 7, r: 5, fill: VC[b.id]}));
+    g.append(sv("text", {x: 34, y: y - 3, "font-size": 14, "font-weight": 620, fill: "var(--ink)"}, b.id));
+    if (!narrow) g.append(sv("text", {x: 22 - 5, y: y + 15, "font-size": 12, fill: "var(--ink-3)"}, b.name));
+    g.append(sv("line", {x1: x(b.low), x2: x(b.high), y1: y, y2: y, stroke: VC[b.id], "stroke-width": 2, "stroke-linecap": "round", opacity: .75}));
+    for (const v of [b.low, b.high]) g.append(sv("line", {x1: x(v), x2: x(v), y1: y - 6, y2: y + 6, stroke: VC[b.id], "stroke-width": 2, "stroke-linecap": "round", opacity: .75}));
+    g.append(sv("circle", {cx: x(b.leveled), cy: y, r: 7, fill: VC[b.id], stroke: "var(--card)", "stroke-width": 2.5}));
+    g.append(sv("text", {x: x(b.leveled), y: y - 14, "text-anchor": "middle", "font-size": 12.5, "font-weight": 600, fill: "var(--ink)", class: "num halo"}, money(b.leveled)));
+    const note = out ? (narrow ? "Left out" : "Left out: fails spec") : i === 0 ? (narrow ? "Lowest" : "Lowest leveled price") : `+${((b.leveled - lead.leveled) / lead.leveled * 100).toFixed(1)}% vs ${lead.id}`;
+    g.append(sv("text", {x: W - right + 18, y: y - 2, "font-size": 13, fill: out ? "var(--ink-2)" : "var(--ink)", "font-weight": 560}, note));
+    g.append(sv("text", {x: W - right + 18, y: y + 15, "font-size": 12, fill: "var(--ink-3)"}, ST[b.spec][2]));
+    const hit = sv("rect", {x: 0, y: y - rowH / 2, width: W, height: rowH, fill: "transparent"});
+    g.append(hit); s.append(g);
+    bindTip(hit, () => `<div class="t">${b.id} · ${esc(b.name)}</div>
+      <div class="r">Base price<b>${money2(b.base)}</b></div><div class="r">Vendor's own prices for extras<b>${money2(b.adders)}</b></div>
+      <div class="r">Estimates for unpriced items<b>${money2(b.estimates)}</b></div><div class="r" style="border-top:1px solid var(--line-2);margin-top:4px;padding-top:4px">Leveled price<b>${money2(b.leveled)}</b></div>
+      <div class="r">Range (estimates 0× to 2×)<b>${money(b.low)}–${money(b.high)}</b></div>${tipQuote(b.price_evidence[0])}`);
+  });
+  box.append(s);
+}
+$("#price-table").innerHTML = `<tr><th>Bid</th><th>Base</th><th>Vendor's extras</th><th>Estimates</th><th>Leveled</th><th>Lead time</th><th>Valid for</th></tr>` +
+  ranked.map(b => `<tr class="${b.spec === "fails" ? "out" : ""}"><td>${vdot(b.id)} <b>${b.id}</b> <span class="faint">${esc(b.name)}</span></td><td>${money(b.base)}</td><td>${b.adders ? "+" + money(b.adders) : "–"}</td><td>${b.estimates ? "+" + money(b.estimates) : "–"}</td><td><b>${money(b.leveled)}</b></td><td>${b.lead[0]}–${b.lead[1]} wk</td><td>${b.validity} days</td></tr>`).join("");
+
+(function scope() {
+  const items = ranked[0].scope.map(s => s.item);
+  const kind = s => s.kind === "included" ? ["complies", "Included"] : s.kind === "adder" ? ["complies", `Vendor price +${money(s.amount)}`]
+    : s.kind === "estimate" ? ["unclear", `Estimate +${money(s.amount)}`] : s.item === "taxes" ? ["missing", "Not included · not estimated"]
+    : [s.kind === "excluded" ? "deviates" : "missing", s.kind === "excluded" ? "Excluded" : "Not mentioned"];
+  const t = $("#scope");
+  t.innerHTML = `<tr><th>Item</th>${ranked.map(b => `<th style="text-align:left" class="${b.spec === "fails" ? "col-out" : ""}">${vdot(b.id)} ${b.id}</th>`).join("")}</tr>`;
+  items.forEach(item => {
+    const tr = el("tr"); tr.append(el("td", {}, esc(ranked[0].scope.find(s => s.item === item).label)));
+    ranked.forEach(b => {
+      const s = b.scope.find(x => x.item === item), td = el("td", {class: b.spec === "fails" ? "col-out" : ""});
+      if (s) {
+        const [k, text] = kind(s), span = el("span", {class: "sc"}, `${dotc(k)}${esc(text)}`);
+        td.append(span);
+        bindTip(span, () => `<div class="t">${b.id} · ${esc(s.label)}</div><div class="muted">${esc(s.explanation || "")}${s.source ? "<br>Estimate from " + esc(s.source) : ""}</div>${s.evidence.slice(0, 1).map(tipQuote).join("") || '<div class="src" style="margin-top:6px">The bid doesn\'t mention it.</div>'}`);
+      }
+      tr.append(td);
+    });
+    t.append(tr);
+  });
+})();
+
+// ---------- 03 delivery ----------
+$("#leads").innerHTML = ranked.map(b => {
+  const q = realRun.evidence[b.id]?.[0];
+  return `<div class="lead ${b.spec === "fails" ? "out" : ""}"><div class="top">${vdot(b.id)}<b style="color:var(--ink)">${b.id}</b> ${esc(b.name)}${b.spec === "fails" ? ' <span class="faint">· fails spec</span>' : ""}</div>
+    <div class="wk">${b.lead[0]}–${b.lead[1]} weeks</div>${q ? `<blockquote>“${esc(q.quote)}” ${q.verified ? '<span class="ok" style="font-family:system-ui;font-style:normal">✓</span>' : ""}</blockquote>` : ""}</div>`;
+}).join("");
+$("#tl-title").textContent = `When would each bid arrive if ordered today, ${fdate(D.order_date)}?`;
+const DAY = 864e5;
+function timeline(run) {
+  const box = $("#timeline"); box.innerHTML = "";
+  const W = box.clientWidth, narrow = W < 640, tiny = W < 480, left = narrow ? 64 : 168, right = 20, top = 54, rowH = tiny ? 68 : 56, H = top + rowH * ranked.length + 40;
+  const allDates = DL.runs.flatMap(r => [r.need_by, ...r.bids.flatMap(b => [b.arrival_latest].filter(Boolean))]);
+  const d0 = day(D.order_date).getTime() - 12 * DAY, d1 = Math.max(...allDates.map(s => day(s).getTime())) + 34 * DAY;
+  const x = t => left + (t - d0) / (d1 - d0) * (W - left - right);
+  const s = sv("svg", {width: W, height: H, role: "img", "aria-label": "Arrival windows against the need-by date"});
+  // month grid
+  const m = new Date(day(D.order_date)); m.setDate(1); m.setMonth(m.getMonth() + 1);
+  let lastEnd = -Infinity;
+  for (; m.getTime() < d1; m.setMonth(m.getMonth() + 1)) {
+    const xx = x(m.getTime());
+    s.append(sv("line", {x1: xx, x2: xx, y1: top - 8, y2: H - 30, stroke: "var(--grid)", "stroke-width": 1}));
+    const lbl = m.getMonth() === 0 ? m.toLocaleDateString("en-GB", {month: "short"}) + " '" + String(m.getFullYear()).slice(2) : m.toLocaleDateString("en-GB", {month: "short"});
+    if (xx + 4 < lastEnd + 8) continue;  // skip a label that would touch the one before
+    const t = sv("text", {x: xx + 4, y: H - 12, "font-size": 11.5, fill: "var(--ink-3)"}, lbl);
+    s.append(t); box.append(s); lastEnd = xx + 4 + t.getComputedTextLength();
+  }
+  const need = day(run.need_by).getTime(), buf = need - DL.buffer_days * DAY, order = day(D.order_date).getTime();
+  s.append(sv("rect", {x: x(buf), y: top - 8, width: x(need) - x(buf), height: H - top - 22, fill: "rgba(251,179,21,.10)"}));
+  s.append(sv("line", {x1: x(order), x2: x(order), y1: top - 8, y2: H - 30, stroke: "var(--axis)", "stroke-width": 1}));
+  if (!tiny) {  // on a phone the chart title already says "ordered today"
+    s.append(sv("text", {x: x(order) + 6, y: top - 30, "font-size": 11.5, fill: "var(--ink-2)"}, "Order today"));
+    s.append(sv("text", {x: x(order) + 6, y: top - 16, "font-size": 11, fill: "var(--ink-3)"}, fdate(D.order_date, {day: "numeric", month: "short"})));
+  }
+  s.append(sv("line", {x1: x(need), x2: x(need), y1: top - 24, y2: H - 30, stroke: "var(--ink)", "stroke-width": 2}));
+  const nx = tiny ? x(need) + 6 : x(need) - 6, anchor = tiny ? "start" : "end";
+  const nl = sv("text", {x: nx, y: top - 30, "text-anchor": anchor, "font-size": 12, "font-weight": 620, fill: "var(--ink)"}, "Need by " + fdate(run.need_by));
+  const ns = sv("text", {x: nx, y: top - 16, "text-anchor": anchor, "font-size": 11, fill: run.real ? "#53c556" : "var(--warn)"}, run.real ? "from schedule.csv" : "what-if, not in our data");
+  s.append(nl, ns);
+  ranked.forEach((b, i) => {
+    const r = run.bids.find(x => x.vendor_id === b.id); if (!r) return;
+    const y = top + rowH * i + rowH / 2, out = b.spec === "fails", g = sv("g", {opacity: out ? .42 : 1});
+    g.append(sv("circle", {cx: 22, cy: y - 7, r: 5, fill: VC[b.id]}));
+    g.append(sv("text", {x: 34, y: y - 3, "font-size": 14, "font-weight": 620, fill: "var(--ink)"}, b.id));
+    if (!narrow) g.append(sv("text", {x: 17, y: y + 15, "font-size": 12, fill: "var(--ink-3)"}, out ? "fails spec, left out" : b.name));
+    const e = day(r.arrival_earliest).getTime(), l = day(r.arrival_latest).getTime();
+    g.append(sv("line", {x1: x(order), x2: x(e), y1: y, y2: y, stroke: "var(--axis)", "stroke-width": 2, "stroke-linecap": "round"}));
+    g.append(sv("circle", {cx: x(order), cy: y, r: 4, fill: "var(--axis)", stroke: "var(--card)", "stroke-width": 2}));
+    g.append(sv("rect", {x: x(e), y: y - 10, width: Math.max(4, x(l) - x(e)), height: 20, rx: 5, fill: colorOf(r.risk)}));
+    const first = Math.round((e - need) / DAY);
+    const txt = r.days_late > 0 ? (first > 0 ? `${first}–${r.days_late} days late` : `up to ${r.days_late} days late`) : `${-r.days_late} days to spare${r.risk === "medium" ? ", inside buffer" : ""}`;
+    const label = sv("text", {x: x(l) + 10, y: y + 4.5, "font-size": 12.5, fill: "var(--ink)", class: "halo"});
+    label.append(sv("tspan", {"font-weight": 620}, (narrow ? ST[r.risk][2].replace(" risk", "") : ST[r.risk][2]) + "  "), sv("tspan", {fill: "var(--ink-2)"}, narrow ? txt.replace(", inside buffer", "") : txt));
+    g.append(label); s.append(g); box.append(s);
+    if (tiny) {  // on a phone: under the bar, ending where the bar ends
+      const len = label.getComputedTextLength();
+      label.setAttribute("y", y + 27);
+      label.setAttribute("x", Math.max(left, Math.min(x(l), W - right) - len)); 
+    } else if (x(l) + 10 + label.getComputedTextLength() > W - right) { label.setAttribute("x", x(e) - 10); label.setAttribute("text-anchor", "end"); }
+    const hit = sv("rect", {x: left, y: y - rowH / 2, width: W - left, height: rowH, fill: "transparent"}); g.append(hit);
+    bindTip(hit, () => `<div class="t">${b.id} · ${ST[r.risk][2]}</div><div class="r">Arrives<b>${fdate(r.arrival_earliest)} – ${fdate(r.arrival_latest)}</b></div>
+      <div class="r">Need by<b>${fdate(run.need_by)}</b></div><div class="r">Lead time<b>${b.lead[0]}–${b.lead[1]} weeks</b></div>
+      ${r.counts_from_approval ? `<div class="r">Room for drawing approval<b>${r.approval_weeks_room} weeks</b></div>` : ""}
+      <div class="muted" style="margin-top:6px">${esc(r.action)}.</div>${tipQuote(run.evidence[b.id]?.[0])}`);
+  });
+  box.append(s);
+}
+const slider = $("#need"); slider.max = DL.runs.length - 1; slider.value = DL.runs.indexOf(realRun);
+function setRun() {
+  const run = DL.runs[+slider.value];
+  $("#need-label").innerHTML = `Need by ${fdate(run.need_by)}<span class="tag ${run.real ? "real" : "hypo"}">${run.real ? "schedule.csv" : "what-if"}</span>`;
+  timeline(run);
+  const ok = run.choice.status === "complies";
+  $("#choice").innerHTML = `${ok ? dotc("low") : dotc(run.choice.text.includes("no bid") || run.choice.text.includes("days after") ? "high" : "medium")}<div><div class="who">Delivery agent's check of the bid ranked first · ${ok ? "no action" : "a person decides"}</div><p>${esc(run.choice.text)}</p></div>`;
+}
+slider.addEventListener("input", setRun);
+
+// ---------- 04 product discovery ----------
+const reasonText = {both: "both reasons", failed_spec: "a spec failure", too_late: "late delivery"}[PD.reason];
+const lateDays = PD.late.map(b => b.days);
+$("#disc-gets").innerHTML = `<span class="lbl">Gets from</span>` +
+  `<span class="pill">${mini(1)}${PD.failing.length ? PD.failing.map(v => `${vdot(v)}<b>${v}</b>`).join(" ") + chip("fails") : "<span>no bid fails the spec</span>"}</span>` +
+  `<span class="pill">${mini(3)}<span>${lateDays.every(d => d > 0) ? `every bid late, by ${Math.min(...lateDays)}–${Math.max(...lateDays)} days` : "some bids on time"}</span></span>` +
+  `<span class="faint">→ searches for ${reasonText}</span>`;
+$("#disc-scope").innerHTML = `Catalog searched: ${PD.catalog.map(f => `<code>${esc(f)}</code>`).join("")} <span>· the bidders' own datasheets left out: ${PD.excluded.map(f => `<s>${esc(f)}</s>`).join(", ")}</span>`;
+$("#cands").innerHTML = PD.alternatives.map(a => {
+  const statuses = [...Array(a.complies).fill("complies"), ...Array(a.deviates).fill("deviates"), ...Array(a.unclear).fill("unclear"), ...Array(a.missing).fill("missing")];
+  const specGaps = a.gaps.filter(g => g.status !== "unknown"), other = a.gaps.filter(g => g.status === "unknown");
+  const strip = statuses.map((k, i) => { const g = i >= a.complies ? specGaps.filter(x => x.status === k)[statuses.slice(a.complies, i).filter(x => x === k).length] : null;
+    return `<span class="dotc ${ST[k][0]}" style="background:${colorOf(k)}" title="${esc(g ? g.label + ": " + ST[k][2] : ST[k][2])}">${ST[k][1]}</span>`; }).join("");
+  const isAbb = a.product_id.startsWith("abb"), R = PD.abb_rerun;
+  const caution = isAbb && R && R.warranty && a.spec_verdict === "fails" && R.verdict !== "fails" && a.gaps.some(g => g.topic === "warranty" && g.status === "deviates") ? `<div class="caution"><div class="who">! Check this result</div>
+    <p>The spec agent marked the warranty as <b>deviates</b>, but this bulletin states no warranty. Its only use of the word is a legal disclaimer. A second spec run marked warranty <b>${esc(ST[R.warranty][2].toLowerCase())}</b> (verdict: ${esc(ST[R.verdict][2].toLowerCase())}), which would make ABB a partial match, not "no match".</p>
+    ${R.warranty_lines.map(e => quoteHTML("Bulletin", e)).join("")}</div>` : "";
+  return `<div class="card cand"><div class="ch"><div><div class="mk"><b>${esc(a.manufacturer)}</b>${chip(a.spec_verdict)}</div><h3>${esc(a.model)}</h3><div class="file">${esc(a.file)} · real public datasheet</div></div>${chip(a.match)}</div>
+    <div class="counts">${["complies", "deviates", "missing", "unclear"].map(k => `<div><div class="cv">${a[k]}</div><div class="cl">${dotc(k)}${ST[k][2]}</div></div>`).join("")}</div>
+    <div class="strip" role="img" aria-label="${statuses.length} requirements checked by agent 1">${strip}</div>
+    <h5>Open items</h5><div class="gaps">${specGaps.map(g => `<span class="sc">${dotc(g.status)}${esc(g.label)} <em>${ST[g.status][2]}</em></span>`).join("")}${other.map(g => `<span class="sc">${dotc("unknown")}${esc(g.label)} <em>${esc(g.note === "lead time unknown" ? "not in the datasheet" : g.note)}</em></span>`).join("")}</div>
+    <h5>Maker and model, from the datasheet</h5>${a.evidence.slice(0, 2).map(e => quoteHTML("Datasheet", e)).join("")}${caution}</div>`;
+}).join("");
+const fullAlt = PD.alternatives.find(a => a.match === "full");
+const leadUnknown = bestAlt.timing_status === "unknown";
+$("#disc-out").innerHTML = `${dotc(fullAlt ? "complies" : "needs_review")}<div><div class="who">Product discovery's answer · ${PD.needs_human ? "a person decides" : "no action"}</div><p>${fullAlt ? esc(PD.summary) :
+  esc(`No full match in the catalog. Closest: ${bestAlt.manufacturer} ${bestAlt.model}, with ${bestAlt.deviates + bestAlt.missing + bestAlt.unclear} spec items open${leadUnknown ? " and no lead time in its datasheet, so the agent can't say it would arrive sooner" : ""}. A person decides whether to ask ${bestAlt.manufacturer} for a quote.`)}</p></div>`;
+
+// ---------- 05 clarification drafter ----------
+const bySource = n => CD.questions.filter(q => q.source === n).length;
+$("#draft-gets").innerHTML = `<span class="lbl">Gets from</span>` +
+  [[1, "spec gaps and deviations"], [2, "unpriced and missing items"], [3, "late deliveries"]].map(([n, t]) => `<span class="pill">${mini(n)}<b class="num">${bySource(n)}</b><span>${t}</span></span>`).join("") +
+  `<span class="faint">→ ${CD.questions.flatMap(q => q.citations).length} citations, all from quotes code found</span>`;
+const mailOrder = ranked.map(b => b.id).filter(v => CD.emails.some(e => e.vendor === v));
+$("#qgrid").innerHTML = mailOrder.map(v => {
+  const qs = CD.questions.filter(q => q.vendor === v), nb = qs.filter(q => q.priority === "blocking").length;
+  return `<div class="qcol" data-v="${v}" role="button" tabindex="0"><div class="qh">${vdot(v)}<b>${v}</b><span class="faint">${esc(NAME[v])}</span><span class="cnt">${qs.length} · ${nb} blocking</span></div>` +
+    qs.map((q, i) => `<div class="qrow" data-q="${v}|${i}">${dotc(q.priority)}<span class="tt">${esc(q.topic)}<em>${esc(ST[q.status]?.[2] ?? q.status)}</em></span>${mini(q.source)}</div>`).join("") + `</div>`;
+}).join("");
+document.querySelectorAll(".qrow").forEach(r => { const [v, i] = r.dataset.q.split("|"), q = CD.questions.filter(x => x.vendor === v)[+i];
+  bindTip(r, () => `<div class="t">${v} · ${esc(q.topic)}</div><div class="r">Priority<b>${ST[q.priority][2]}</b></div><div class="r">Holds up<b>${esc(q.blocks)}</b></div><div class="r">From<b>${AGENT[q.source]}</b></div><div class="muted" style="margin-top:6px">${esc(q.question)}</div>${q.citations.slice(0, 1).map(tipQuote).join("")}`); });
+$("#qlegend").innerHTML = ["blocking", "important"].filter(k => CD.questions.some(q => q.priority === k)).map(k => `<span>${dotc(k)}${ST[k][2]}</span>`).join("") +
+  [1, 2, 3].map(n => `<span>${mini(n)}from ${AGENT[n].toLowerCase()}</span>`).join("") + `<span class="faint">Hover a question to read it.</span>`;
+function showMail(v) {
+  const i = Math.max(0, CD.emails.findIndex(e => e.vendor === v)), m = CD.emails[i];
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === m.vendor));
+  document.querySelectorAll(".qcol").forEach(c => c.classList.toggle("on", c.dataset.v === m.vendor));
+  $("#mail-title").textContent = m.subject;
+  $("#mail").textContent = m.body; $("#mail").scrollTop = 0;
+}
+$("#tabs").innerHTML = mailOrder.map(v => `<button data-v="${v}">${vdot(v)}${v} · ${esc(NAME[v])}</button>`).join("");
+document.querySelectorAll(".tabs button, .qcol").forEach(b => { b.addEventListener("click", () => showMail(b.dataset.v)); b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showMail(b.dataset.v); } }); });
+showMail(lead.id);
+
+// ---------- 06 decision ----------
+$("#verdict").innerHTML = `<div class="ic">!</div><div><h3>Held for a person: ${lead.id}, ${esc(lead.name)}, leads at ${money2(lead.leveled)}</h3>
+  <p>The evidence is too close for an agent to choose alone. ${second.id} is ${(gap * 100).toFixed(1)}% behind; ${leftOut.map(b => b.id).join(", ")} was left out for failing the spec.</p></div>`;
+const tagOf = t => /spec compliance/i.test(t) ? ["1", "Spec compliance → bid leveler"] : /tax/i.test(t) ? ["2", "Bid leveler · tax"] : ["2", "Bid leveler · price"];
+const withSpec = t => /spec compliance/i.test(t) ? `${t} Spec agent: ${S.vendors[lead.id].summary.replace(/(\w)_(?=\w)/g, "$1 ")}` : t;
+const reasons = [...L.human.map(t => [...tagOf(t), withSpec(t)]), ["3", "Delivery risk", realRun.choice.text],
+  ["4", "Product discovery", $("#disc-out p").textContent],
+  ["5", "Clarification drafter", `${CD.emails.length} emails with ${CD.questions.length} questions (${blocking} blocking) wait for a person to approve them before they go to the vendors.`]];
+$("#reasons").innerHTML = reasons.map(([n, tag, t]) => `<div class="reason"><div class="tagline"><span class="badge-n">${n}</span>${tag}</div><p>${esc(t)}</p></div>`).join("");
+$("#notes").innerHTML = [
+  `One live run per agent on ${fdate(D.today)} with ${L.model}. The team's default model (gemini-4-hydrogen) had used up its free daily limit, so it wasn't measured here.`,
+  `Case 5 is synthetic: we wrote the bids and the spec agent's test datasheets, so this shows the agents working together, not an independent accuracy score.`,
+  new Set(V.map(v => S.vendors[v].checked)).size > 1
+    ? `Each run checks requirements found in that run, so the spec agent can check a slightly different list per vendor (${V.map(v => `${v}: ${S.vendors[v].checked}`).join(", ")}).`
+    : `The spec agent finds the requirements again in each run; this time it found ${S.vendors[V[0]].checked} for every vendor, but the count can differ from run to run.`,
+  `The delivery agent's what-if dates are made up to show its behaviour; the real need-by date is the one in schedule.csv.`,
+  `Product discovery searched only ${PD.catalog.length} real datasheets, so this shows how it works, not a market search. Its quote count covers the quotes it shows; the details of its ${PD.alternatives.length} inner spec checks aren't saved.`,
+  ...(PD.abb_rerun && PD.abb_rerun.warranty ? [`The spec agent's answers can change between runs: a second run on ABB gave verdict "${ST[PD.abb_rerun.verdict][2].toLowerCase()}" with warranty "${ST[PD.abb_rerun.warranty][2].toLowerCase()}".`] : []),
+  `Cost shows $0 because ${L.model} has no price listed in our code; that isn't its real cost.`,
+].map(t => `<li>${esc(t)}</li>`).join("");
+
+// ---------- layout ----------
+function draw() { priceChart(); setRun(); }
+draw();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 120); });
+const links = [...document.querySelectorAll(".steps a")];
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id)); }), {rootMargin: "-45% 0px -50% 0px"});
+document.querySelectorAll("section.stage").forEach(s => io.observe(s));
+</script>
+</body>
+</html>
