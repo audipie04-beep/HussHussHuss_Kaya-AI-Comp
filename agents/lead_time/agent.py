@@ -51,6 +51,7 @@ from shared.schemas import AgentOutput, Evidence, Finding, build_output
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MARKET = ROOT / "data" / "lead_times" / "market.csv"
+DEFAULT_STAGES = ROOT / "data" / "lead_times" / "stages.csv"
 
 CONFIG = {
     # Market figures older than this (months before as_of) are only used when too few newer ones exist.
@@ -61,6 +62,10 @@ CONFIG = {
     "size_factor": 4.0,
     # A vendor counts as late on a past order when it arrived more than this many days after its quoted max.
     "late_grace_days": 7,
+    # P90 widening multiplier when evidence is thin (no quote, single source, stale, or disagreeing sources).
+    "thin_evidence_p90_widen": 1.20,
+    # Extra drawing-approval buffer multiplier on P90 when the clock starts at drawing approval.
+    "approval_clock_p90_widen": 1.15,
 }
 
 # Equipment families, matched on the item id and description. Only the taxonomy lives here; every
@@ -114,11 +119,19 @@ class Input(BaseModel):
     history_paths: list[str] = []  # more order files (earlier projects) used only as history
     schedule_path: str | None = None  # items here with no order get an estimate
     market_path: str = str(DEFAULT_MARKET)
+    stages_path: str = str(DEFAULT_STAGES)
     as_of: date | None = None  # defaults to today; market figures published later are ignored
     order_date: date | None = None  # planned order date for items not ordered yet; defaults to as_of
 
 
 # ---------- output ----------
+
+class StageDriver(BaseModel):
+    stage: Literal["drawing_approval", "fabrication", "factory_test", "transit"]
+    weeks_low: float
+    weeks_high: float
+    source_label: str  # e.g. "simulated" or cited public report
+    note: str
 
 class SourceUsed(BaseModel):
     row_id: str
@@ -151,6 +164,11 @@ class Prediction(BaseModel):
     basis: Basis
     weeks_low: float | None  # the planning range
     weeks_high: float | None
+    p10_weeks: float | None = None  # optimistic (10th percentile)
+    p50_weeks: float | None = None  # median (50th percentile)
+    p90_weeks: float | None = None  # conservative (90th percentile; widened when evidence is thin)
+    evidence_thin: bool = False
+    stage_breakdown: list[StageDriver] = Field(default_factory=list)
     order_date: date | None
     arrival_earliest: date | None  # order_date + the range (from drawing approval, if counts_from_approval)
     arrival_latest: date | None
@@ -464,14 +482,106 @@ def _market_evidence(rows: list[_MarketRow], market_path: str) -> list[Evidence]
                      verified=quote_found(r.quote, r.line_text)) for r in rows]
 
 
+@dataclass
+class _StageRow:
+    category: str
+    stage: Literal["drawing_approval", "fabrication", "factory_test", "transit"]
+    share_min: float
+    share_max: float
+    source_label: str
+    note: str
+
+
+def _load_stages(path: str) -> dict[str, list[_StageRow]]:
+    """Load stage-driver shares from CSV at runtime (no hardcoded numbers)."""
+    p = Path(path)
+    if not p.exists():
+        return {}
+    out: dict[str, list[_StageRow]] = defaultdict(list)
+    with p.open(newline="", encoding="utf-8") as fh:
+        for raw in csv.DictReader(fh):
+            cat = (raw.get("category") or "").strip()
+            stage = (raw.get("stage") or "").strip()
+            if not cat or stage not in ("drawing_approval", "fabrication", "factory_test", "transit"):
+                continue
+            out[cat].append(
+                _StageRow(
+                    category=cat,
+                    stage=stage,  # type: ignore[arg-type]
+                    share_min=float(raw["share_min"]),
+                    share_max=float(raw["share_max"]),
+                    source_label=(raw.get("source_label") or "simulated").strip(),
+                    note=(raw.get("note") or "").strip(),
+                )
+            )
+    return dict(out)
+
+
+def _compute_percentiles(
+    low: float | None,
+    high: float | None,
+    evidence_thin: bool,
+    counts_from_approval: bool | None,
+) -> tuple[float | None, float | None, float | None]:
+    """Compute honest P10 / P50 / P90 range, widening P90 when evidence is thin."""
+    if high is None:
+        return None, None, None
+    base_low = low if low is not None else round(high * 0.8, 1)
+    p10 = round(base_low, 1)
+    p50 = round((base_low + high) / 2.0, 1)
+    p90 = high
+    if evidence_thin:
+        p90 = round(p90 * CONFIG["thin_evidence_p90_widen"], 1)
+    if counts_from_approval:
+        p90 = round(p90 * CONFIG["approval_clock_p90_widen"], 1)
+    p90 = round(max(p90, high), 1)
+    return p10, p50, p90
+
+
+def _build_stage_breakdown(
+    category: str | None,
+    p10: float | None,
+    p90: float | None,
+    stages_by_cat: dict[str, list[_StageRow]],
+) -> list[StageDriver]:
+    """Decompose the P10-P90 range into drawing approval, fabrication, factory test, and transit."""
+    if p10 is None or p90 is None or not stages_by_cat:
+        return []
+    rows = stages_by_cat.get(category or "") or stages_by_cat.get("default") or []
+    return [
+        StageDriver(
+            stage=r.stage,
+            weeks_low=round(p10 * r.share_min, 1),
+            weeks_high=round(p90 * r.share_max, 1),
+            source_label=r.source_label,
+            note=r.note,
+        )
+        for r in rows
+    ]
+
+
+def to_lead_time_map(output: AgentOutput[Result]) -> dict[str, tuple[float, float]]:
+    """Export `{item_id: (p10_weeks, p90_weeks)}` for Delivery Risk and Product Discovery."""
+    mapping: dict[str, tuple[float, float]] = {}
+    for pred in output.result.predictions:
+        lo = pred.p10_weeks if pred.p10_weeks is not None else pred.weeks_low
+        hi = pred.p90_weeks if pred.p90_weeks is not None else pred.weeks_high
+        if lo is not None and hi is not None:
+            key = pred.vendor_id or pred.item_id
+            mapping[key] = (lo, hi)
+            mapping.setdefault(pred.item_id, (lo, hi))
+    return mapping
+
+
 def _predict(item_id: str, description: str | None, given_category: str | None, quote: _Quote | None,
              orders: list[_Order], market_rows: list[_MarketRow], known: set[str], inp: Input,
-             as_of: date) -> tuple[Prediction, Finding]:
+             as_of: date, stages_by_cat: dict[str, list[_StageRow]] | None = None,
+             vendor_id: str | None = None) -> tuple[Prediction, Finding]:
     category = given_category or _category(item_id, description, known)
     cat_basis = "given" if given_category else "from item id/description" if category else "unknown"
     rating = _ratings(f"{item_id} {description or ''}")
     market = _market(category, market_rows, as_of, rating) if category else None
-    vendor = quote.vendor_id if quote else None
+    vendor = (quote.vendor_id if quote and quote.vendor_id else None) or vendor_id
     vend_hist = _history(orders, vendor, category, known) if vendor else None
     cat_hist = _history(orders, None, category, known) if category else None
     drivers: list[str] = []
@@ -577,18 +687,32 @@ def _predict(item_id: str, description: str | None, given_category: str | None, 
                        f"{_span(cat_hist.weeks_min, cat_hist.weeks_max)} ({', '.join(cat_hist.po_ids)}).")
         evidence += _order_evidence([o for o in orders if o.po_id in cat_hist.po_ids])
 
-    # Arrival dates.
+    # Arrival dates + P10/P50/P90 + stage drivers.
+    counts_from_approval = quote.counts_from_approval if quote else None
+    evidence_thin = (
+        basis in ("market", "own_history", "none")
+        or (market is not None and (market.groups < 2 or market.stale or market.disagree))
+    )
+    p10, p50, p90 = _compute_percentiles(low, high, evidence_thin, counts_from_approval)
+    stage_breakdown = _build_stage_breakdown(category, p10, p90, stages_by_cat or {})
+    if evidence_thin and p90 is not None and high is not None and p90 > high:
+        drivers.append(
+            f"Thin or uncertain evidence: P10-P90 range widened to {_w(p10)}-{_w(p90)} weeks (P50 {_w(p50)}w) "
+            "and escalated for human review."
+        )
+
     order_date = (quote.order_date if quote and quote.order_date else None) or inp.order_date or as_of
     arrival = (None, None)
     if high is not None:
         start = order_date
         arrival = (start + timedelta(days=round((low if low is not None else 0) * 7)) if low is not None else None,
                    start + timedelta(days=round(high * 7)))
-    counts_from_approval = quote.counts_from_approval if quote else None
 
     prediction = Prediction(
         item_id=item_id, vendor_id=vendor, category=category, category_basis=cat_basis, basis=basis,
-        weeks_low=low, weeks_high=high, order_date=order_date if high is not None else None,
+        weeks_low=low, weeks_high=high, p10_weeks=p10, p50_weeks=p50, p90_weeks=p90,
+        evidence_thin=evidence_thin, stage_breakdown=stage_breakdown,
+        order_date=order_date if high is not None else None,
         arrival_earliest=arrival[0], arrival_latest=arrival[1], counts_from_approval=counts_from_approval,
         quoted_weeks=q_range, quote_checked=(quote.checked if quote and quote.high is not None else None),
         quote_vs_market=vs_market, market_typical=market.typical if market else None,
@@ -673,6 +797,7 @@ def run(inp: Input) -> AgentOutput[Result]:
     started = time.perf_counter()
     as_of = inp.as_of or date.today()
     market_rows, notes = _load_market(inp.market_path)
+    stages_by_cat = _load_stages(inp.stages_path)
     known = {r.category for r in market_rows}
     orders: list[_Order] = []
     if inp.orders_path:
@@ -680,19 +805,19 @@ def run(inp: Input) -> AgentOutput[Result]:
     for path in inp.history_paths:
         orders += _load_orders(path)
 
-    jobs: list[tuple[str, str | None, str | None, _Quote | None]] = []  # item, description, category, quote
+    jobs: list[tuple[str, str | None, str | None, _Quote | None, str | None]] = []  # item, desc, cat, quote, vendor
     for req in inp.items:
-        jobs.append((req.item_id, req.description, req.category, _request_quote(req)))
+        jobs.append((req.item_id, req.description, req.category, _request_quote(req), req.vendor_id))
     payloads = list(inp.bid_leveler_outputs) + [json.loads(Path(p).read_text(encoding="utf-8"))
                                                 for p in inp.bid_leveler_output_paths]
     for payload in payloads:
         for item, quote in _leveler_quotes(payload):
-            jobs.append((item, None, None, quote))
+            jobs.append((item, None, None, quote, quote.vendor_id))
     covered = {j[0] for j in jobs}
     open_orders = [o for o in orders if o.received is None and inp.orders_path
                    and Path(inp.orders_path).name == o.file and o.item_id not in covered]
     for o in open_orders:
-        jobs.append((o.item_id, o.description or None, None, _order_quote(o)))
+        jobs.append((o.item_id, o.description or None, None, _order_quote(o), o.vendor_id or None))
     covered |= {o.item_id for o in open_orders}
     if inp.schedule_path:
         with open(inp.schedule_path, newline="", encoding="utf-8") as fh:
@@ -700,13 +825,13 @@ def run(inp: Input) -> AgentOutput[Result]:
                 item = (raw.get("item_id") or "").strip()
                 if item and item not in covered:
                     covered.add(item)
-                    jobs.append((item, (raw.get("description") or "").strip() or None, None, None))
+                    jobs.append((item, (raw.get("description") or "").strip() or None, None, None, None))
     if not jobs:
         raise ValueError("nothing to predict: give items, bid_leveler_outputs, orders_path or schedule_path")
 
     predictions, findings = [], []
-    for item, description, category, quote in jobs:
-        p, f = _predict(item, description, category, quote, orders, market_rows, known, inp, as_of)
+    for item, description, category, quote, vid in jobs:
+        p, f = _predict(item, description, category, quote, orders, market_rows, known, inp, as_of, stages_by_cat, vid)
         predictions.append(p)
         findings.append(f)
     for i, f in enumerate(findings, start=1):

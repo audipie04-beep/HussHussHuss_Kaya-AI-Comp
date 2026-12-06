@@ -1,0 +1,13 @@
+category,stage,share_min,share_max,source_label,note
+switchgear_lv,drawing_approval,0.12,0.18,simulated,"Submittal engineering drawings and engineer-of-record review cycle."
+switchgear_lv,fabrication,0.58,0.66,simulated,"Copper bus fabrication, breaker assembly, and enclosure build."
+switchgear_lv,factory_test,0.08,0.12,simulated,"ANSI C37.20.1 dielectric, witness, and functional factory acceptance tests."
+switchgear_lv,transit,0.08,0.12,simulated,"Heavy freight crating, specialized flatbed transport, and site rigging."
+switchgear_mv,drawing_approval,0.14,0.20,simulated,"Medium-voltage protection coordination and submittal review."
+switchgear_mv,fabrication,0.58,0.65,simulated,"Metal-clad enclosure, vacuum breaker, and relay panel assembly."
+switchgear_mv,factory_test,0.10,0.14,simulated,"High-potential dielectric and witness factory acceptance testing."
+switchgear_mv,transit,0.06,0.10,simulated,"Specialized freight and site delivery."
+default,drawing_approval,0.12,0.18,simulated,"Submittal preparation and approval cycle."
+default,fabrication,0.58,0.66,simulated,"Component sourcing and factory manufacturing."
+default,factory_test,0.08,0.12,simulated,"Factory production and witness testing."
+default,transit,0.08,0.12,simulated,"Packaging, freight, and site delivery."
