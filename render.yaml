@@ -2,7 +2,7 @@ services:
   - type: web
     name: kaya-amber-mcp-demo
     runtime: python
-    branch: kasak/full-pipeline
+    branch: main
     plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: PYTHONPATH=. python scripts/amber_demo.py
@@ -10,8 +10,6 @@ services:
       - key: PYTHON_VERSION
         value: "3.10.12"
       - key: KAYA_MODEL
-        value: "groq/openai/gpt-oss-120b"
-      - key: GROQ_API_KEY
-        sync: false
+        value: "gemini-4-hydrogen"
       - key: GEMINI_API_KEY
         sync: false

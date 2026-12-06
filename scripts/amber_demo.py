@@ -288,10 +288,15 @@ async def api_run_demo(request: Request) -> JSONResponse:
                 ),
             ]
 
+            outputs: dict[str, Any] = {}
             for label, tool_name, args in calls:
+                if tool_name == "simulate_schedule_impact" and "check_delivery_risk" in outputs:
+                    # Hand the delivery checker's output to the simulator, so late deliveries move the milestones.
+                    args = {**args, "delivery_outputs": [outputs["check_delivery_risk"]]}
                 t0 = time.perf_counter()
                 res = await session.call_tool(tool_name, args)
                 data = _extract_json(res)
+                outputs[tool_name] = data
                 steps.append(
                     {
                         "label": label,
