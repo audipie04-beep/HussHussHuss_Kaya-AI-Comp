@@ -13,8 +13,22 @@ Sources:
   vendors that fail the spec. The spec questions it copies in are not asked twice. Older
   outputs without result.questions fall back to its missing/unclear findings; the vendor is
   read from the topic ("V-B/freight"), and findings that name no vendor are skipped.
-- Delivery risk: each bid that may arrive after the need-by date (risk high or medium).
-Only quotes the upstream agent verified are cited.
+- Delivery risk: each bid that may arrive after the need-by date (risk high or medium). When the
+  delivery agent couldn't match the lead-time numbers to the bid's own words, the question asks the
+  vendor to confirm the lead time instead of stating arrival dates.
+Only quotes the upstream agent verified are cited, and only they appear in quote marks; the upstream
+model's own summaries (expected/found, contradiction claims) are described, never quoted.
+The same question to the same vendor is asked once; two different leveler questions are always both
+asked. A second spec or delivery question on a topic already asked is listed in `merged_duplicates`.
+
+Keeping the emails short:
+- At most `max_questions_per_vendor` questions per email (default 5). Blocking questions are always
+  asked; lower-priority ones over the limit go to `deferred_questions`, and the email says how many
+  will follow. Nothing is lost.
+- A leveler question that only asks whether something is there ("Does your price include the
+  manufacturer's warranty? Your bid doesn't mention it.") is dropped when the spec agent already
+  verified that vendor's documents state it (complies, quotes verified, no person needed). It is
+  listed in `dropped_as_answered`. Questions about cost, deviations and contradictions are never dropped.
 
 Zero-hallucination design: only asks about verified gaps, never guesses answers,
 and ALWAYS sets `needs_human = True` so a buyer approves before sending.
@@ -106,6 +120,8 @@ class Input(BaseModel):
     delivery_output_paths: list[str] = Field(default_factory=list)
     delivery_outputs: list[dict[str, Any]] = Field(default_factory=list)
     vendor_names: dict[str, str] = Field(default_factory=dict)  # vendor_id -> company name, for the greeting
+    # Most questions per email. Blocking ones are always asked, even past the limit. None: no limit.
+    max_questions_per_vendor: int | None = Field(default=5, ge=1)
 
 
 class ClarificationQuestion(BaseModel):
@@ -129,7 +145,12 @@ class DraftEmail(BaseModel):
 
 
 class Result(BaseModel):
-    questions: list[ClarificationQuestion] = Field(default_factory=list)
+    questions: list[ClarificationQuestion] = Field(default_factory=list)  # asked in the emails
+    deferred_questions: list[ClarificationQuestion] = Field(default_factory=list)  # over the per-vendor limit
+    dropped_as_answered: list[str] = Field(default_factory=list)  # "V-B/warranty: ..." and why
+    # A second spec or delivery question on a topic already asked (e.g. two runs for one vendor): not
+    # sent, so the email doesn't ask twice, but listed here with its text so a person can check it.
+    merged_duplicates: list[str] = Field(default_factory=list)
     emails: list[DraftEmail] = Field(default_factory=list)
     vendors_contacted: int = 0
     summary: str = ""
@@ -156,6 +177,19 @@ def _format_citation(ev: Evidence) -> str:
     page_part = f", p.{ev.page}" if ev.page is not None else ""
     quote_clean = " ".join(ev.quote.split())
     return f'{ev.file}{page_part} ("{quote_clean}")'
+
+
+def _plain(text: Any) -> str | None:
+    """A model-written summary, for use in a sentence: no surrounding quote marks or final full stop."""
+    if text is None:
+        return None
+    text = " ".join(str(text).split()).strip().strip("'\"‘’“”").rstrip(".").strip()
+    return text or None
+
+
+def _quoted(ev: Evidence) -> str:
+    page = f" p.{ev.page}" if ev.page is not None else ""
+    return f'"{" ".join(ev.quote.split())}" ({ev.file}{page})'
 
 
 def _parse_evidence(raw_list: list[dict[str, Any]] | None) -> list[Evidence]:
@@ -191,11 +225,15 @@ def _question_from_finding(
     priority, blocks = _priority_and_blocks(topic, source_agent)
     label = topic.replace("_", " ")
 
+    # `expected` and `found` are the upstream model's own summaries, not checked text: they are
+    # described without quote marks, and only the verified quotes in the Reference line are quoted.
+    expected = _plain(expected)
+    found = _plain(found)
     if written:
         q_text = written
     elif q_status == "deviates":
-        found_note = f" Your document states '{found}'." if found else ""
-        req_note = f" The spec requires '{expected}'." if expected else ""
+        req_note = f" The spec requires {expected}." if expected else ""
+        found_note = f" As we read your documents, they offer {found}." if found else ""
         q_text = (
             f"Your product does not meet the {label} requirement.{req_note}{found_note} "
             "Can you offer a compliant option, and would it change your price or lead time?"
@@ -207,10 +245,10 @@ def _question_from_finding(
             f"Please confirm compliance in writing and provide supporting documentation."
         )
     else:
-        found_note = f" currently states '{found}'" if found else " is ambiguous"
-        req_note = f" against the required '{expected}'" if expected else ""
+        found_note = f" as we read your documents, they show {found}" if found else " your documents are not clear on it"
+        req_note = f", against the required {expected}" if expected else ""
         q_text = (
-            f"Please clarify {label}: your document{found_note}{req_note}. "
+            f"Please clarify {label}:{found_note}{req_note}. "
             f"Confirm whether this is included in your base scope and price."
         )
         if explanation and "conditional" in explanation.lower():
@@ -253,9 +291,10 @@ def _questions_from_spec_output(payload: dict[str, Any]) -> list[ClarificationQu
                 blocks=blocks,
                 source_agent="spec_compliance",
                 status="contradiction",
+                # The two verified quotes, not the model's claim_a/claim_b summaries.
                 question=(
                     f"Your documents contain conflicting statements on {topic.replace('_', ' ')}: "
-                    f"'{c.get('claim_a')}' vs '{c.get('claim_b')}'. "
+                    f"{_quoted(ev_a)} vs {_quoted(ev_b)}. "
                     f"Please confirm in writing which specification applies to this quote."
                 ),
                 citations=[ev_a, ev_b],
@@ -282,7 +321,13 @@ def _bid_topic(question: str) -> str:
     """Name the scope item a bid leveler question is about, from the leveler's own descriptions."""
     from agents.bid_leveler.agent import SCOPE
 
-    low = question.lower()
+    # Only the question's own words: a quote from the bid ('Your bid says "Delivery to the jobsite..."')
+    # must not decide what the question is about.
+    low = re.sub(r'"[^"]*"', '""', question.lower())
+    # A spec agent question the leveler copied in names its topic: "Please confirm your product's warranty and ..."
+    spec = re.match(r"please (?:confirm|clarify) your product's (.+?) (?:and provide|so we can)", low)
+    if spec:
+        return "_".join(spec[1].split())
     for name, (desc, _) in SCOPE.items():
         if desc.lower() in low:
             return name
@@ -341,14 +386,28 @@ def _questions_from_delivery_output(payload: dict[str, Any]) -> list[Clarificati
     questions: list[ClarificationQuestion] = []
     findings = {str(f.get("topic", "")): f for f in payload.get("findings") or []}
     for b in (payload.get("result") or {}).get("bids") or []:
-        if b.get("risk") not in ("high", "medium") or not b.get("need_by"):
-            continue
-        vendor_id = str(b["vendor_id"])
+        vendor_id = str(b.get("vendor_id"))
         f = findings.get(f"{vendor_id}/delivery", {})
+        # The delivery agent couldn't match the lead-time numbers to the bid's words (or had no words):
+        # its arrival dates may be wrong, so ask the vendor to confirm instead of stating them.
+        unchecked = b.get("lead_time_checked") is False or (f.get("status") == "unclear" and b.get("risk") != "unknown")
+        if not b.get("need_by") or (b.get("risk") not in ("high", "medium") and not unchecked):
+            continue
         bid_quotes = [e for e in _parse_evidence(f.get("evidence")) if e.doc_id.startswith("BID-")]
-        quoted = f' Your bid quotes "{bid_quotes[0].quote}"' if bid_quotes else ""
+        quoted = f' Your bid quotes "{" ".join(bid_quotes[0].quote.split())}"' if bid_quotes else ""
+        if unchecked:
+            stop = "." if quoted and not quoted.endswith('."') else ""
+            questions.append(ClarificationQuestion(
+                question_id="", vendor_id=vendor_id, priority="blocking", topic="lead_time",
+                blocks="schedule_confirmation", source_agent="delivery_risk", status="unclear",
+                question=(f"We need the equipment on site by {b['need_by']}.{quoted}{stop} "
+                          "Please confirm your lead time in weeks, whether it counts from the order or from drawing "
+                          f"approval, and whether you can deliver by {b['need_by']}."),
+                citations=bid_quotes))
+            continue
         ordered = re.search(r"if ordered (\d{4}-\d{2}-\d{2})", str(f.get("found") or ""))
-        when = (f" Ordered on {ordered[1]}, it would arrive {b['arrival_earliest']} to {b['arrival_latest']},"
+        approval = " with drawings approved the same day" if b.get("counts_from_approval") else ""
+        when = (f" Ordered on {ordered[1]}{approval}, it would arrive {b['arrival_earliest']} to {b['arrival_latest']},"
                 if ordered and b.get("arrival_earliest") else " That is")
         late = (f"up to {b['days_late']} days after" if (b.get("days_late") or 0) > 0
                 else f"only {-(b.get('days_late') or 0)} days before")
@@ -362,6 +421,31 @@ def _questions_from_delivery_output(payload: dict[str, Any]) -> list[Clarificati
     return questions
 
 
+def _topic_key(topic: str) -> str:
+    """Compare topics across agents: lowercase, words only, no plural "s" ("spare_parts" = "Spare part")."""
+    words = [w for w in re.split(r"[^a-z0-9]+", topic.lower()) if w]
+    return "_".join(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words)
+
+
+def _answered_by_spec(spec_payloads: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    """(vendor, topic) the spec agent verified as complying: no person needed and a verified quote."""
+    answered: dict[tuple[str, str], str] = {}
+    for sp in spec_payloads:
+        vendor_id = str((sp.get("result") or {}).get("vendor_id") or sp.get("vendor_id") or "")
+        for f in sp.get("findings") or []:
+            if (f.get("status") == "complies" and not f.get("needs_human")
+                    and any(isinstance(e, dict) and e.get("verified") for e in f.get("evidence") or [])):
+                answered[(vendor_id, _topic_key(str(f.get("topic", ""))))] = (
+                    f"the spec check ({sp.get('run_id', 'spec_compliance')}, {f.get('finding_id')}) "
+                    "verified the vendor's documents state it")
+    return answered
+
+
+def _only_asks_if_present(q: ClarificationQuestion) -> bool:
+    """A leveler question about whether something is there, not about what it costs."""
+    return q.source_agent == "bid_leveler" and q.status == "missing" and "cost to add" not in q.question.lower()
+
+
 def _build_draft_email(
     vendor_id: str,
     vendor_questions: list[ClarificationQuestion],
@@ -370,6 +454,7 @@ def _build_draft_email(
     buyer_name: str,
     response_due_date: str | None,
     vendor_name: str | None = None,
+    deferred: list[ClarificationQuestion] | None = None,
 ) -> DraftEmail:
     blocking_count = sum(1 for q in vendor_questions if q.priority == "blocking")
     subject_tag = "Action Required — " if blocking_count else ""
@@ -398,6 +483,11 @@ def _build_draft_email(
             refs = "; ".join(_format_citation(ev) for ev in q.citations)
             lines.append(f"   Reference: {refs}")
         lines.append("")
+
+    if deferred:
+        topics = ", ".join(sorted({q.topic.replace("_", " ") for q in deferred}))
+        lines.extend([f"We have {len(deferred)} lower-priority question(s) ({topics}) that we will send "
+                      "after your reply.", ""])
 
     lines.extend(
         [
@@ -438,27 +528,67 @@ def run(inp: Input) -> AgentOutput[Result]:
         all_questions.extend(_questions_from_spec_output(sp))
     spec_asks = {" ".join(str(g.get("question", "")).split()) for sp in spec_payloads
                  for g in (sp.get("result") or {}).get("gaps") or []}
+    answered = _answered_by_spec(spec_payloads)
+    dropped: list[str] = []
     for bp in bid_payloads:
-        all_questions.extend(_questions_from_bid_output(bp, spec_asks))
+        for q in _questions_from_bid_output(bp, spec_asks):
+            why = answered.get((q.vendor_id, _topic_key(q.topic)))
+            if why and _only_asks_if_present(q):
+                dropped.append(f"{q.vendor_id}/{q.topic}: {why}")
+                continue
+            all_questions.append(q)
     for dp in delivery_payloads:
         all_questions.extend(_questions_from_delivery_output(dp))
 
-    # Deduplicate by (vendor_id, source agent, normalized topic): two agents asking about the same
-    # topic ask different things (spec: does it comply; leveler: is it in the price).
+    # Order: blocking first, a vendor's own contradictions first among those, then by topic.
     priority_rank = {"blocking": 0, "important": 1, "minor": 2}
+
+    def rank(x: ClarificationQuestion) -> tuple:
+        return priority_rank[x.priority], x.status != "contradiction", x.topic
+
+    # Deduplicate. The same words to the same vendor are asked once. The spec and delivery agents name
+    # their own topics, so a second question from one of them on a topic already asked (two runs for
+    # one vendor) is not sent but listed in merged_duplicates. The leveler's topics are guessed from
+    # its question text, so two different leveler questions are always both asked.
     deduped: list[ClarificationQuestion] = []
-    seen_keys: set[tuple[str, str, str]] = set()
-    for q in sorted(all_questions, key=lambda x: (x.vendor_id, priority_rank[x.priority], x.topic)):
-        key = (q.vendor_id, q.source_agent, q.topic.strip().lower())
-        if key in seen_keys:
+    merged: list[str] = []
+    seen_text: set[tuple[str, str]] = set()
+    seen_topic: dict[tuple[str, str, str], str] = {}
+    for q in sorted(all_questions, key=lambda x: (x.vendor_id, *rank(x))):
+        text_key = (q.vendor_id, " ".join(q.question.lower().split()))
+        if text_key in seen_text:
+            continue  # word for word the same question
+        topic_key = (q.vendor_id, q.source_agent, q.topic.strip().lower())
+        if q.source_agent != "bid_leveler" and topic_key in seen_topic:
+            merged.append(f"{q.vendor_id}/{q.topic} ({q.source_agent}): not sent, a question on this topic is "
+                          f"already asked ({seen_topic[topic_key]}). Not sent: {q.question}")
             continue
-        seen_keys.add(key)
+        seen_text.add(text_key)
+        seen_topic.setdefault(topic_key, q.question)
         deduped.append(q)
 
-    # Global priority sort + clean Q-001 numbering.
-    deduped.sort(key=lambda x: (priority_rank[x.priority], x.vendor_id, x.topic))
-    for idx, q in enumerate(deduped, start=1):
+    # Per-vendor limit: blocking questions always go; others fill what is left, most important first.
+    limit = inp.max_questions_per_vendor
+    asked: list[ClarificationQuestion] = []
+    deferred: list[ClarificationQuestion] = []
+    per_vendor: dict[str, list[ClarificationQuestion]] = defaultdict(list)
+    for q in deduped:  # already sorted by vendor, then priority
+        per_vendor[q.vendor_id].append(q)
+    for vq in per_vendor.values():
+        room = None if limit is None else max(0, limit - sum(q.priority == "blocking" for q in vq))
+        for q in vq:
+            if q.priority == "blocking" or room is None or room > 0:
+                asked.append(q)
+                room = None if room is None else room - (q.priority != "blocking")
+            else:
+                deferred.append(q)
+
+    # Global priority sort + clean Q-001 numbering: asked questions first, then the deferred ones.
+    for group in (asked, deferred):
+        group.sort(key=lambda x: (priority_rank[x.priority], x.vendor_id, *rank(x)[1:]))
+    for idx, q in enumerate(asked + deferred, start=1):
         q.question_id = f"Q-{idx:03d}"
+    deduped = asked
 
     # Group by vendor and draft one email per vendor.
     by_vendor: dict[str, list[ClarificationQuestion]] = defaultdict(list)
@@ -477,6 +607,7 @@ def run(inp: Input) -> AgentOutput[Result]:
             buyer_name=inp.buyer_name,
             response_due_date=inp.response_due_date,
             vendor_name=inp.vendor_names.get(vendor_id),
+            deferred=[q for q in deferred if q.vendor_id == vendor_id],
         )
         emails.append(email)
 
@@ -507,9 +638,20 @@ def run(inp: Input) -> AgentOutput[Result]:
             f"Drafted {len(emails)} supplier clarification email(s) covering {len(deduped)} prioritized question(s). "
             "All drafts require human review and approval before sending."
         )
+    if deferred:
+        summary += (f" {len(deferred)} lower-priority question(s) held back (at most {limit} per vendor; "
+                    "blocking questions are always asked).")
+    if dropped:
+        summary += f" {len(dropped)} leveler question(s) dropped: the vendor's documents already answer them."
+    if merged:
+        summary += (f" {len(merged)} question(s) not sent because the same agent already asks that vendor about the "
+                    "same topic; see merged_duplicates.")
 
     result = Result(
         questions=deduped,
+        deferred_questions=deferred,
+        dropped_as_answered=dropped,
+        merged_duplicates=merged,
         emails=emails,
         vendors_contacted=len(emails),
         summary=summary,

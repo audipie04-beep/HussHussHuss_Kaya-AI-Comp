@@ -274,3 +274,177 @@ class RealFormats(unittest.TestCase):
         from agents.clarification_drafter.agent import _priority_and_blocks
         self.assertEqual(_priority_and_blocks("ul_standard", "spec_compliance")[0], "blocking")
         self.assertEqual(_priority_and_blocks("modular_frame", "spec_compliance")[0], "minor")  # not "ul"
+
+
+# ---- shorter emails: a per-vendor limit, and leveler questions the documents already answer ----
+def _spec_finding(topic, status, needs_human=False, verified=True):
+    return {"finding_id": f"F-{topic}", "topic": topic, "status": status, "expected": "x",
+            "found": None if status == "missing" else "y", "explanation": "", "needs_human": needs_human,
+            "evidence": [_ev("vendor_b", "vendor_b.pdf", f"{topic} quote", verified=verified)]}
+
+
+def _spec_for(vendor_id, findings):
+    return {"agent": "spec_compliance", "run_id": f"spec_{vendor_id}",
+            "result": {"vendor_id": vendor_id, "verdict": "needs_review"}, "findings": findings}
+
+
+WARRANTY_Q = "Does your price include manufacturer's warranty? Your bid doesn't mention it."
+SPARES_Q = ("Does your price include spare parts or spare fuses? Your bid doesn't mention it. "
+            "If not, what would it cost to add?")
+
+
+class ShorterEmails(unittest.TestCase):
+    def test_limit_asks_every_blocking_question_and_defers_the_rest(self) -> None:
+        spec = _spec_for("V-B", [_spec_finding(t, "missing") for t in (
+            "system_voltage", "warranty", "ul_standard",  # blocking
+            "metering", "trip_unit", "factory_test",  # important
+            "nameplate")])  # minor
+        out = run(Input(spec_outputs=[spec], max_questions_per_vendor=4))
+        asked = [(q.question_id, q.priority) for q in out.result.questions]
+        self.assertEqual([p for _, p in asked], ["blocking"] * 3 + ["important"])
+        self.assertEqual([q.question_id for q in out.result.deferred_questions], ["Q-005", "Q-006", "Q-007"])
+        self.assertEqual([q.priority for q in out.result.deferred_questions], ["important", "important", "minor"])
+        body = out.result.emails[0].body
+        self.assertIn("3 lower-priority question(s)", body)
+        self.assertNotIn("Nameplate", body.split("We have")[0])  # deferred: not among the numbered questions
+        self.assertIn("held back", out.result.summary)
+
+    def test_limit_never_holds_back_a_blocking_question(self) -> None:
+        topics = ("system_voltage", "warranty", "ul_standard", "seismic", "breaker", "enclosure")
+        out = run(Input(spec_outputs=[_spec_for("V-B", [_spec_finding(t, "missing") for t in topics])],
+                        max_questions_per_vendor=2))
+        self.assertEqual(len(out.result.questions), 6)
+        self.assertEqual(out.result.deferred_questions, [])
+        self.assertNotIn("lower-priority", out.result.emails[0].body)
+
+    def test_leveler_question_answered_by_the_vendor_documents_is_dropped(self) -> None:
+        spec = _spec_for("V-B", [_spec_finding("warranty", "complies")])
+        leveler = _leveler([{"vendor_id": "V-B", "affects_recommendation": True, "questions": [WARRANTY_Q]}])
+        out = run(Input(spec_outputs=[spec], bid_outputs=[leveler]))
+        self.assertNotIn(("V-B", "warranty"), {(q.vendor_id, q.topic) for q in out.result.questions})
+        self.assertEqual(len(out.result.dropped_as_answered), 1)
+        self.assertIn("V-B/warranty", out.result.dropped_as_answered[0])
+        self.assertIn("spec_V-B", out.result.dropped_as_answered[0])
+        self.assertIn("already answer", out.result.summary)
+
+    def test_questions_the_documents_do_not_answer_are_kept(self) -> None:
+        cases = {
+            "a person must still confirm the spec finding": [_spec_finding("warranty", "complies", needs_human=True)],
+            "the spec quote was not verified": [_spec_finding("warranty", "complies", verified=False)],
+            "the spec agent found a deviation": [_spec_finding("warranty", "deviates")],
+        }
+        for why, findings in cases.items():
+            with self.subTest(why):
+                leveler = _leveler([{"vendor_id": "V-B", "affects_recommendation": True, "questions": [WARRANTY_Q]}])
+                out = run(Input(spec_outputs=[_spec_for("V-B", findings)], bid_outputs=[leveler]))
+                kept = {(q.vendor_id, q.source_agent, q.topic) for q in out.result.questions}
+                self.assertIn(("V-B", "bid_leveler", "warranty"), kept)
+                self.assertEqual(out.result.dropped_as_answered, [])
+        # Another vendor's documents answer nothing for this one; and a cost question is always asked.
+        spec = _spec_for("V-C", [_spec_finding("warranty", "complies"), _spec_finding("spare_parts", "complies")])
+        leveler = _leveler([{"vendor_id": "V-B", "affects_recommendation": True, "questions": [WARRANTY_Q]},
+                            {"vendor_id": "V-C", "affects_recommendation": True, "questions": [SPARES_Q]}])
+        out = run(Input(spec_outputs=[spec], bid_outputs=[leveler]))
+        kept = {(q.vendor_id, q.topic) for q in out.result.questions if q.source_agent == "bid_leveler"}
+        self.assertTrue({("V-B", "warranty"), ("V-C", "spare_parts")} <= kept)
+        # A spec deviation question is never dropped either.
+        out = run(Input(spec_outputs=[_spec_for("V-B", [_spec_finding("warranty", "deviates")])]))
+        self.assertEqual([q.status for q in out.result.questions], ["deviates"])
+
+
+# ---- review fixes: each regression case next to a clean case ----
+# The two spec questions the leveler copied into V-C's list in highlights/loop_out/leveler_case_05.json.
+COPIED_WARRANTY = ("Please confirm your product's warranty and provide supporting datasheet documentation. The spec "
+                   "requires: \"Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning.\"")
+COPIED_METERING = ("Please clarify your product's metering and communications so we can confirm compliance. Your submittal "
+                   "states: \"Communications: Digital meter included; Modbus TCP/IP available via optional communications "
+                   "module.\" (vendor_c.pdf p.2). The spec requires: \"Metering and Communications: Digital power meter with "
+                   "native Modbus TCP/IP Ethernet communications.\"")
+OFFLOADING_Q = "Your bid excludes offloading, rigging and setting in place. What would it cost to add it?"
+
+
+def _delivery(vendor, risk, days_late, status="deviates", checked=None, approval=False):
+    bid = {"vendor_id": vendor, "need_by": "2027-03-01", "arrival_earliest": "2027-06-19",
+           "arrival_latest": "2027-07-03", "days_late": days_late, "risk": risk, "counts_from_approval": approval}
+    if checked is not None:
+        bid["lead_time_checked"] = checked
+    return {"agent": "delivery_risk", "result": {"bids": [bid]},
+            "findings": [{"topic": f"{vendor}/delivery", "status": status,
+                          "found": "arrives 2027-06-19 to 2027-07-03 if ordered 2026-12-05",
+                          "evidence": [_ev(f"BID-{vendor}", "vendor_c.txt", "Lead time: 28 to 30 weeks after approved drawings.")]}]}
+
+
+class ReviewFixes(unittest.TestCase):
+    def test_leveler_questions_with_the_same_guessed_topic_are_all_asked(self) -> None:
+        # Leveler output alone (no spec outputs): both copied spec questions used to become "bid_terms",
+        # and the second was dropped without a trace.
+        leveler = _leveler([{"vendor_id": "V-C", "affects_recommendation": True,
+                             "questions": [OFFLOADING_Q, COPIED_WARRANTY, COPIED_METERING]}])
+        out = run(Input(bid_outputs=[leveler]))
+        asked = [q.question for q in out.result.questions if q.vendor_id == "V-C"]
+        self.assertEqual(sorted(asked), sorted([OFFLOADING_Q, COPIED_WARRANTY, COPIED_METERING]))
+        self.assertEqual({q.topic for q in out.result.questions if q.vendor_id == "V-C"},
+                         {"offloading", "warranty", "metering_and_communications"})
+        # A quote from the bid no longer decides the topic ("Delivery to the jobsite" inside an offloading question).
+        freight = 'Does your price include delivery to the jobsite? Your bid says "FOB shipping point" (page 1). Please confirm either way.'
+        offload = ('Does your price include offloading, rigging and setting in place? Your bid says "Delivery to the '
+                   'jobsite by flatbed; unloading by others" (page 1). Please confirm either way.')
+        out = run(Input(bid_outputs=[_leveler([{"vendor_id": "V-X", "affects_recommendation": True,
+                                                "questions": [freight, offload]}])]))
+        self.assertEqual(sorted(q.topic for q in out.result.questions), ["freight", "offloading"])
+        # Clean: the same question in two leveler outputs is still asked once.
+        twice = [_leveler([{"vendor_id": "V-B", "affects_recommendation": True, "questions": [OFFLOADING_Q]}])] * 2
+        self.assertEqual(len(run(Input(bid_outputs=twice)).result.questions), 1)
+
+    def test_a_second_delivery_question_on_a_topic_is_listed_not_lost(self) -> None:
+        later = _delivery("V-C", "high", 124)
+        later["result"]["bids"][0]["need_by"] = "2027-02-01"
+        out = run(Input(delivery_outputs=[_delivery("V-C", "high", 124), later]))
+        self.assertEqual(len(out.result.questions), 1)
+        self.assertEqual(len(out.result.merged_duplicates), 1)
+        self.assertIn("2027-02-01", out.result.merged_duplicates[0])
+        self.assertIn("merged_duplicates", out.result.summary)
+        self.assertEqual(run(Input(delivery_outputs=[_delivery("V-C", "high", 124)])).result.merged_duplicates, [])
+
+    def test_unchecked_lead_time_asks_the_vendor_to_confirm_instead_of_stating_dates(self) -> None:
+        for why, payload in {"older output: the finding is unclear": _delivery("V-C", "high", 124, status="unclear"),
+                             "lead_time_checked is False, even when rated low": _delivery("V-C", "low", -10, checked=False)}.items():
+            with self.subTest(why):
+                q = run(Input(delivery_outputs=[payload])).result.questions[0]
+                self.assertEqual((q.status, q.priority, q.topic), ("unclear", "blocking", "lead_time"))
+                self.assertIn("Please confirm your lead time", q.question)
+                self.assertNotIn("2027-06-19", q.question)  # the unchecked arrival dates are not stated as fact
+                self.assertEqual([c.file for c in q.citations], ["vendor_c.txt"])
+        # Clean: a checked late bid still gets the dated question, now saying approval is assumed same-day.
+        q = run(Input(delivery_outputs=[_delivery("V-C", "high", 124, checked=True, approval=True)])).result.questions[0]
+        self.assertEqual(q.status, "late")
+        self.assertIn("with drawings approved the same day, it would arrive 2027-06-19 to 2027-07-03", q.question)
+        self.assertEqual(run(Input(delivery_outputs=[_delivery("V-C", "low", -10, status="complies", checked=True)]))
+                         .result.questions, [])
+
+    def test_contradictions_come_first(self) -> None:
+        spec = _spec_for("V-A", [_spec_finding("main_bus_material", "deviates"), _spec_finding("seismic", "missing")])
+        spec["result"]["contradictions"] = [{
+            "topic": "warranty", "claim_a": "five years per the brochure", "claim_b": "three years per the submittal",
+            "evidence_a": _ev("brochure", "brochure.pdf", "Warranty: 5 years."),
+            "evidence_b": _ev("submittal", "vendor_a.pdf", "Warranty: 3 years."), "verified": True}]
+        out = run(Input(spec_outputs=[spec]))
+        self.assertEqual([q.status for q in out.result.questions], ["contradiction", "deviates", "missing"])
+        # Only the verified quotes are quoted; the model's claim_a/claim_b wording is not put in the vendor's mouth.
+        q = out.result.questions[0].question
+        self.assertIn('"Warranty: 5 years." (brochure.pdf p.1) vs "Warranty: 3 years." (vendor_a.pdf p.1)', q)
+        self.assertNotIn("per the brochure", q)
+
+    def test_model_summaries_are_described_without_quote_marks(self) -> None:
+        spec = {"result": {"vendor_id": "V-A"}, "findings": [
+            {"topic": "main_bus_material", "status": "deviates", "expected": "silver-plated copper", "found": "aluminium bus.",
+             "evidence": [_ev("vendor_a", "vendor_a.pdf", "Bus: tin-plated aluminum.")]},
+            {"topic": "trip_unit", "status": "unclear", "expected": "LSIG", "found": "LSI optional",
+             "evidence": [_ev("vendor_a", "vendor_a.pdf", "Trip unit: LSI.")]}]}
+        out = run(Input(spec_outputs=[spec]))
+        dev, unclear = (next(q for q in out.result.questions if q.topic == t) for t in ("main_bus_material", "trip_unit"))
+        for text in ("'silver-plated copper'", "'aluminium bus.'", "'LSIG'", "'LSI optional'"):
+            self.assertNotIn(text, dev.question + unclear.question)
+        self.assertIn("The spec requires silver-plated copper. As we read your documents, they offer aluminium bus.", dev.question)
+        self.assertIn("they show LSI optional, against the required LSIG", unclear.question)
+        self.assertIn('("Bus: tin-plated aluminum.")', out.result.emails[0].body)  # the verified quote is still cited

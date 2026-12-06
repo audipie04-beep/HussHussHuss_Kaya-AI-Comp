@@ -45,6 +45,40 @@ class QuoteFound(unittest.TestCase):
             with self.subTest(quote=quote):
                 self.assertTrue(quote_found(quote, text))
 
+    def test_rejects_quotes_with_a_changed_or_cut_number(self) -> None:
+        warranty = ("Warranty: 12 months from energization or 18 months from shipment, whichever occurs first; "
+                    "parts only, labor and travel to site are excluded from this warranty.")
+        cases = [
+            # a long near match: everything but the number is copied, so the old 90% rule accepted it
+            (warranty.replace("12 months", "36 months", 1), warranty),
+            (warranty.replace("18 months", "24 months", 1), warranty),
+            # an exact copy cut from inside a number
+            ("5,000.00 per day", "Additional startup days are billed at $15,000.00 per day."),
+            ("Total: $15,000", "Total: $15,000,000.00"),
+        ]
+        for quote, text in cases:
+            with self.subTest(quote=quote):
+                self.assertFalse(quote_found(quote, text))
+
+    def test_still_finds_near_copies_with_the_same_numbers(self) -> None:
+        warranty = ("Warranty: 12 months from energization or 18 months from shipment, whichever occurs first; "
+                    "parts only, labor and travel to site are excluded from this warranty.")
+        cases = [
+            (warranty.replace("from this warranty.", "from the warranty"), warranty),  # a slip near the end
+            ("Total: $15,000", "Total: $15,000.00 USD"),
+            ("$15,000.00 per day", "Additional startup days are billed at $15,000.00 per day."),
+        ]
+        for quote, text in cases:
+            with self.subTest(quote=quote):
+                self.assertTrue(quote_found(quote, text))
+
+    def test_unicode_hyphens_match_a_plain_hyphen(self) -> None:
+        for hyphen in ("‐", "‑"):  # hyphen, non-breaking hyphen
+            with self.subTest(hyphen=hex(ord(hyphen))):
+                self.assertTrue(quote_found("5-year warranty", f"Includes a 5{hyphen}year warranty."))
+                self.assertTrue(quote_found(f"5{hyphen}year warranty", "Includes a 5-year warranty."))
+        self.assertFalse(quote_found("6-year warranty", "Includes a 5‑year warranty."))  # clean: still a number
+
     def test_verify_flags_a_finding_whose_quote_hides_a_not(self) -> None:
         doc = Document("BID-V-A-R0", Path("vendor_a.txt"), ["Not included: offloading and rigging."])
         finding = Finding(finding_id="F-1", topic="V-A/offloading", status="complies", explanation="x",

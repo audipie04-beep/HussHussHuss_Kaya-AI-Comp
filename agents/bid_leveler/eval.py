@@ -58,8 +58,8 @@ def score(output: AgentOutput[Result], expected: dict) -> tuple[dict[str, list[i
             kinds = [kind] if isinstance(kind, str) else kind
             allowed.update(kinds)
             check("risky_terms", bool(flagged & set(kinds)), f"{vendor} risky term not flagged: {kind}")
-        for kind in sorted(flagged - allowed):
-            misses.append(f"{vendor} flagged a term the key doesn't call risky: {kind}")
+        for kind in sorted(flagged - allowed):  # counted, so over-flagging can't look like a perfect score
+            check("risky_terms_extra", False, f"{vendor} flagged a term the key doesn't call risky: {kind}")
 
     changes = {c.vendor_id: c for c in output.result.revisions}
     for vendor, want in expected.get("revisions", {}).items():
@@ -86,14 +86,17 @@ def score(output: AgentOutput[Result], expected: dict) -> tuple[dict[str, list[i
     return checks, misses
 
 
-if __name__ == "__main__":
-    totals: dict[str, list[int]] = {}
-    for folder in map(Path, sys.argv[1:]):
+def main(folders: list[str]) -> dict[str, list[int]]:
+    """Run and score each case folder, print the results, and return {check: [right, total]}."""
+    totals: dict[str, list[int]] = {"ran": [0, 0]}
+    for folder in map(Path, folders):
+        totals["ran"][1] += 1
         try:
             output = run(Input.model_validate_json((folder / "input.json").read_text()))
-        except Exception as error:  # e.g. the free tier's daily limit: report it and go on
+        except Exception as error:  # e.g. the free tier's daily limit: report it, count it, go on
             print(f"\n{folder}: FAILED TO RUN: {str(error)[:300]}")
             continue
+        totals["ran"][0] += 1
         checks, misses = score(output, json.loads((folder / "expected.json").read_text()))
         print(f"\n{folder}: {output.model}, {output.time_seconds}s, ${output.cost_usd} (paid-tier "
               f"equivalent), needs_human={output.needs_human}")
@@ -106,8 +109,17 @@ if __name__ == "__main__":
             totals[name][1] += total
         for miss in misses:
             print(f"  MISS {miss}")
-    right, total = (sum(t[i] for t in totals.values()) for i in (0, 1))
-    print(f"\nOverall: {right}/{total} checks right ({right / max(total, 1):.0%})")
+    right, total = (sum(t[i] for name, t in totals.items() if name != "ran") for i in (0, 1))
+    ran, cases = totals["ran"]
+    print(f"\nCases run: {ran}/{cases}" + (" (the overall score below leaves out the cases that failed to run)"
+                                           if ran < cases else ""))
+    print(f"Overall: {right}/{total} checks right ({right / max(total, 1):.0%})")
     quotes = totals.get("quotes_verified", [0, 0])
     print(f"Quotes found in the bids: {quotes[0]}/{quotes[1]} "
           f"(any that weren't were flagged for a person, never passed off as true)")
+    return totals
+
+
+if __name__ == "__main__":
+    totals = main(sys.argv[1:])
+    sys.exit(0 if totals["ran"][0] == totals["ran"][1] else 1)

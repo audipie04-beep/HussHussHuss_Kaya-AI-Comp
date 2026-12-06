@@ -56,6 +56,10 @@ _PATTERNS: list[tuple[Dimension, str, float, re.Pattern[str]]] = [
 _MIN_DIMENSIONS: set[Dimension] = {"current", "duration"}
 # Dimensions where the supplier value must match the spec value (within 1% tolerance).
 _EXACT_DIMENSIONS: set[Dimension] = {"voltage", "frequency", "phases", "wires"}
+# An equipment voltage rating written as a ceiling ("635VAC Maximum", "600 V class", "up to 600V") is met
+# by any system voltage at or below it; so is a spec voltage written as a floor ("600V class or higher").
+_SUPPLIER_VOLTAGE_CEILING = re.compile(r"\b(?:max(?:imum)?|class|up to|or less|and below)\b", re.IGNORECASE)
+_SPEC_VOLTAGE_FLOOR = re.compile(r"\b(?:or (?:higher|greater|more|above)|minimum|at least|class)\b", re.IGNORECASE)
 
 
 def _extract_quantities(quote: str) -> dict[Dimension, list[Quantity]]:
@@ -157,6 +161,12 @@ def compare_verified_quotes(
             a, b = _pick_single_quantity(spec_quotes, other), _pick_single_quantity(supplier_quotes, other)
             if a and b and abs(a.value - b.value) > max(1e-6, 0.01 * abs(a.value)):
                 return "math_deviates", f"{b.raw} ({b.value:g} {other}) != {a.raw} ({a.value:g} {other})"
+        if dim == "voltage" and (_SUPPLIER_VOLTAGE_CEILING.search(" ".join(supplier_quotes))
+                                 or _SPEC_VOLTAGE_FLOOR.search(spec_low)):
+            if supp_q.value + tol >= spec_q.value:
+                return "math_complies", (f"{supp_q.raw} ({supp_q.value:g} V rating) >= {spec_q.raw} "
+                                         f"({spec_q.value:g} V)")
+            return "math_deviates", f"{supp_q.raw} ({supp_q.value:g} V rating) < {spec_q.raw} ({spec_q.value:g} V)"
         if abs(supp_q.value - spec_q.value) <= tol:
             return "math_complies", f"{supp_q.raw} ({supp_q.value:g} {dim}) == {spec_q.raw} ({spec_q.value:g} {dim})"
         return "math_deviates", f"{supp_q.raw} ({supp_q.value:g} {dim}) != {spec_q.raw} ({spec_q.value:g} {dim})"

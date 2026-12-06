@@ -1,0 +1,123 @@
+{
+  "description": "Holdout case 02 (independently computed). Edge data center site power and cooling plant (prefabricated e-house, 2500 kVA padmount transformer, 15 kV MV service, 2 MW standby generator, air-cooled chillers), 7-day calendar (calendar_days: every day is a working day). Traps: data date is a Saturday and is day 0; C005 is a not-yet-done start milestone (duration 0, no predecessors) at day 0, so C110 (C005FS+2) starts on day 2, not day 3, and C005 heads MP's critical path; C030 is a milestone with FS+7 from in-progress C020 (milestone successor: no +1); completed C000 and C010 (C010 is a predecessor of C110 and must not be rescheduled); EHOUSE-PDC lead time counts from approval activity C100 (shift 0 best because approval precedes order_date, 1 planned, 4 worst; the shift makes the e-house drive MP in the worst case); EHOUSE-PDC and XFMR-2500 feed MP in parallel; FDR-CABLE-600 is needed by C330 (power) and C420 (cooling) and for MC its latest safe arrival comes from C330 via MP, not C420; C220 SS+2 and C410 SS+1; C335 FF+1; C440 has SS+1 and FF+2 to the same predecessor (FF+2 drives in the planned case); C420 FS-3 (negative lag). MG's only uncertainty is the single GEN-2MW delivery (all MG-path durations fixed, C020 in progress), so P(MG on time) is exact: MG = max(day 19, arrival day) + 10 and the target 2027-02-15 is day 37, so on time iff the arrival is on or before 2027-02-05; that is 17 of the 31 equally likely days 2027-01-20..2027-02-19, P = 17/31 = 0.5484 (band +/-0.03). MG's planned date is delivery-driven, so its critical path is omitted.",
+  "input": {
+    "activities_path": "data/schedule/holdout_case_02/activities.csv",
+    "data_date": "2027-01-09",
+    "calendar": "calendar_days",
+    "holidays": [],
+    "simulations": 4000,
+    "seed": 11,
+    "deliveries": [
+      {
+        "item_id": "GEN-2MW",
+        "arrival_earliest": "2027-01-20",
+        "arrival_latest": "2027-02-19",
+        "source": "PO-3301",
+        "vendor_id": "V-GEN",
+        "counts_from_approval": false,
+        "order_date": "2026-06-15",
+        "need_by": "2027-01-28"
+      },
+      {
+        "item_id": "EHOUSE-PDC",
+        "arrival_earliest": "2027-01-18",
+        "arrival_latest": "2027-02-03",
+        "source": "PO-3302",
+        "vendor_id": "V-PDC",
+        "counts_from_approval": true,
+        "order_date": "2027-01-12",
+        "need_by": "2027-01-28"
+      },
+      {
+        "item_id": "XFMR-2500",
+        "arrival_earliest": "2027-01-14",
+        "arrival_latest": "2027-02-03",
+        "source": "PO-3303",
+        "vendor_id": "V-XFMR",
+        "counts_from_approval": false,
+        "order_date": "2026-07-20",
+        "need_by": "2027-01-28"
+      },
+      {
+        "item_id": "FDR-CABLE-600",
+        "arrival_earliest": "2027-01-15",
+        "arrival_latest": "2027-01-29",
+        "source": "PO-3304",
+        "vendor_id": "V-WIRE",
+        "counts_from_approval": false,
+        "order_date": "2026-11-30",
+        "need_by": "2027-01-30"
+      },
+      {
+        "item_id": "CHILLER-500T",
+        "arrival_earliest": "2027-01-11",
+        "arrival_latest": "2027-02-10",
+        "source": "PO-3305",
+        "vendor_id": "V-CHLR",
+        "counts_from_approval": false,
+        "order_date": "2026-08-10",
+        "need_by": "2027-01-28"
+      }
+    ]
+  },
+  "planned_finish": {
+    "MG": "2027-02-14",
+    "MP": "2027-02-11",
+    "MC": "2027-02-21"
+  },
+  "best_case": {
+    "MG": "2027-02-07",
+    "MP": "2027-02-07",
+    "MC": "2027-02-15"
+  },
+  "worst_case": {
+    "MG": "2027-03-01",
+    "MP": "2027-02-27",
+    "MC": "2027-03-15"
+  },
+  "latest_safe_arrival": {
+    "GEN-2MW": {
+      "MG": "2027-02-05"
+    },
+    "XFMR-2500": {
+      "MP": "2027-02-07",
+      "MC": "2027-02-12"
+    },
+    "FDR-CABLE-600": {
+      "MP": "2027-02-09",
+      "MC": "2027-02-14"
+    },
+    "EHOUSE-PDC": {
+      "MP": "2027-02-07",
+      "MC": "2027-02-12"
+    },
+    "CHILLER-500T": {
+      "MC": "2027-02-05"
+    }
+  },
+  "critical_path": {
+    "MP": [
+      "C005",
+      "C110",
+      "C320",
+      "C340",
+      "MP"
+    ],
+    "MC": [
+      "C020",
+      "C030",
+      "C400",
+      "C410",
+      "C420",
+      "C430",
+      "C440",
+      "MC"
+    ]
+  },
+  "p_on_time": {
+    "MG": [
+      0.5183,
+      0.5784
+    ]
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "description": "Holdout case 01 (independently computed). Data Hall 2 critical power and cooling fit-out (2N UPS, VRLA battery cabinets, overhead busway, PDUs/RPPs, CRAH units), 5-day work week with US holidays. Traps: data date is a Saturday (day 0 = Mon 2026-12-07); completed activities E000 (start milestone) and E045 (done predecessor of the critical busway run, must not be rescheduled); in-progress activities E020, E040, E100 use remaining_days not duration; UPS-MOD-750 lead time counts from approval activity E110 (shift = E110 finish date - order_date, scenario-specific: 8/14/22 days best/planned/worst); BATT-CAB-VRLA has two shipments (use the later one; it drives the best case through E310SS+2); UPS-MOD-750 and BATT-CAB-VRLA feed M1 in parallel; PDU-300KVA is needed by E420 and E430 (latest safe arrival comes from E430, whose tail via E435 is longer); E410 has SS+5 and FF+3 to the same predecessor (FF+3 drives); E510 SS+2; E520 FS-2 (negative lag); E540 FF+2; M3 has FS+2 into a milestone (no +1); holidays 2026-12-24/25 and 2027-01-01 fall inside critical activity E400, 2027-01-18 sits between E410 and E440 on M2's critical path, and 2027-05-31 falls inside M3's FS+2 lag in the worst case; PDU planned arrival lands on Saturday 2026-12-26 and is usable Mon 2026-12-28. E030 is a duration-0 activity with successors and no target, so it is not a reported milestone. Critical paths are given only where the planned chain is driven by relations back to an in-progress activity; M1 and M3 are driven by the UPS delivery in the planned case, so they are omitted. p_on_time is omitted: no milestone here has an analytically exact probability.",
+  "input": {
+    "activities_path": "data/schedule/holdout_case_01/activities.csv",
+    "data_date": "2026-12-05",
+    "calendar": "workdays",
+    "holidays": [
+      "2026-12-24",
+      "2026-12-25",
+      "2027-01-01",
+      "2027-01-18",
+      "2027-02-15",
+      "2027-05-31"
+    ],
+    "simulations": 4000,
+    "seed": 11,
+    "deliveries": [
+      {
+        "item_id": "UPS-MOD-750",
+        "arrival_earliest": "2027-02-08",
+        "arrival_latest": "2027-03-08",
+        "source": "PO-2201",
+        "vendor_id": "V-UPS",
+        "counts_from_approval": true,
+        "order_date": "2026-12-14",
+        "need_by": "2027-03-01"
+      },
+      {
+        "item_id": "BATT-CAB-VRLA",
+        "arrival_earliest": "2027-01-25",
+        "arrival_latest": "2027-02-12",
+        "source": "PO-2202",
+        "vendor_id": "V-BAT",
+        "counts_from_approval": false,
+        "order_date": "2026-10-26",
+        "need_by": "2027-03-01"
+      },
+      {
+        "item_id": "BATT-CAB-VRLA",
+        "arrival_earliest": "2027-02-19",
+        "arrival_latest": "2027-03-12",
+        "source": "PO-2203",
+        "vendor_id": "V-BAT",
+        "counts_from_approval": false,
+        "order_date": "2026-11-16",
+        "need_by": "2027-03-01"
+      },
+      {
+        "item_id": "BUSWAY-4000A",
+        "arrival_earliest": "2026-12-04",
+        "arrival_latest": "2026-12-28",
+        "source": "PO-2204",
+        "vendor_id": "V-BUS",
+        "counts_from_approval": false,
+        "order_date": "2026-09-21",
+        "need_by": "2026-12-18"
+      },
+      {
+        "item_id": "PDU-300KVA",
+        "arrival_earliest": "2026-12-14",
+        "arrival_latest": "2027-01-08",
+        "source": "PO-2205",
+        "vendor_id": "V-PDU",
+        "counts_from_approval": false,
+        "order_date": "2026-10-05",
+        "need_by": "2027-01-11"
+      },
+      {
+        "item_id": "CRAH-150KW",
+        "arrival_earliest": "2026-12-07",
+        "arrival_latest": "2026-12-23",
+        "source": "PO-2206",
+        "vendor_id": "V-MECH",
+        "counts_from_approval": false,
+        "order_date": "2026-09-28",
+        "need_by": "2026-12-18"
+      }
+    ]
+  },
+  "planned_finish": {
+    "M1": "2027-04-01",
+    "M2": "2027-02-03",
+    "M3": "2027-04-19"
+  },
+  "best_case": {
+    "M1": "2027-03-09",
+    "M2": "2027-01-27",
+    "M3": "2027-03-23"
+  },
+  "worst_case": {
+    "M1": "2027-05-06",
+    "M2": "2027-02-23",
+    "M3": "2027-06-01"
+  },
+  "latest_safe_arrival": {
+    "UPS-MOD-750": {
+      "M1": "2027-03-16"
+    },
+    "BATT-CAB-VRLA": {
+      "M1": "2027-03-19"
+    },
+    "BUSWAY-4000A": {
+      "M2": "2026-12-31"
+    },
+    "CRAH-150KW": {
+      "M2": "2027-01-05"
+    },
+    "PDU-300KVA": {
+      "M2": "2027-01-14"
+    }
+  },
+  "critical_path": {
+    "M2": [
+      "E040",
+      "E400",
+      "E410",
+      "E440",
+      "M2"
+    ]
+  },
+  "p_on_time": {}
+}

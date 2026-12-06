@@ -13,6 +13,10 @@ Zero-hallucination design:
   or a candidate's spec check could not run.
 - When searching because the bid is late (reason too_late/both), an alternative is a full match
   only if its lead time is known and it arrives by the need-by date; unknown lead time = partial.
+- Equivalence is reported in tiers (electrical, standards, physical, compatibility, other), each with
+  its own status and cited quotes, so a reviewer sees *where* an alternative matches, not just a count.
+- Any alternative is an "or approved equal" substitution: the result says the engineer of record must
+  approve it (`requires_engineer_signoff`), and cites the spec's substitution clause if it has one.
 
 Run: python -m agents.product_discovery.agent path/to/input.json
 """
@@ -22,20 +26,53 @@ from __future__ import annotations
 import re
 import sys
 import time
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
+import pymupdf
 from pydantic import BaseModel, Field
 
 from agents.spec_compliance.agent import Input as SpecInput
 from agents.spec_compliance.agent import run as run_spec_compliance
 from shared.documents import Document, load
-from shared.proof import verify
+from shared.proof import quote_found, verify
 from shared.schemas import AgentOutput, Evidence, Finding, build_output
 
 MatchLevel = Literal["full", "partial", "none"]
 TimingStatus = Literal["on_time", "at_risk", "late", "unknown"]
+TierName = Literal["electrical", "standards", "physical", "compatibility", "other"]
+TierStatus = Literal["equivalent", "not_equivalent", "unconfirmed", "not_checked"]
+SubstitutionClause = Literal["or_equal", "not_allowed", "not_stated"]
+
+TIER_ORDER: tuple[TierName, ...] = ("electrical", "standards", "physical", "compatibility", "other")
+# A spec topic goes to the first tier (in this order) that shares a word with it, so
+# "circuit_breaker_standard" is a standards topic, not an electrical one. No match: "other"
+# (warranty, testing, spares, training).
+TIER_WORDS: dict[str, set[str]] = {
+    "standards": {"ul", "ansi", "nema", "iec", "ieee", "csa", "standard", "standards", "listing", "listed",
+                  "certification", "certified", "seismic"},
+    "electrical": {"voltage", "current", "ampacity", "amp", "amps", "bus", "short", "circuit", "kaic",
+                   "interrupting", "withstand", "breaker", "breakers", "trip", "frequency", "phase", "wire",
+                   "ground", "grounding", "neutral", "fault", "arc", "flash", "surge", "spd"},
+    "physical": {"dimension", "dimensions", "footprint", "height", "width", "depth", "weight", "size",
+                 "clearance", "enclosure", "finish", "paint"},
+    "compatibility": {"communication", "communications", "metering", "meter", "modbus", "protocol",
+                      "interface", "accessory", "accessories", "mounting", "cable", "entry", "configuration",
+                      "compatibility", "integration"},
+}
+# Spec wording about substitutions. "No substitutions" is checked first: it wins over "or equal".
+# A bare "or equal" counts only when it isn't a comparison ("greater than or equal to 65 kA").
+SUBSTITUTION_PATTERNS: dict[str, re.Pattern] = {
+    "not_allowed": re.compile(r"\bno substitut|\bsubstitutions? (?:are |is |will )?not (?:be )?"
+                              r"(?:permitted|allowed|accepted)|\bwithout substitution", re.IGNORECASE),
+    "or_equal": re.compile(r"\bor approved equal\b|(?<!\bthan )\bor equal\b(?! to\b)|\bapproved equivalent\b"
+                           r"|\bsubstitutions? (?:are |is |will be )?(?:permitted|allowed|accepted)", re.IGNORECASE),
+}
+# A candidate that doesn't pass is offered as a partial match only if at least this share of its checked
+# requirements comply; below that (an unrelated product, a datasheet with no text) it is not a match.
+MIN_COMPLIES_SHARE_FOR_PARTIAL = 0.5
 
 KNOWN_MANUFACTURERS = (
     "Siemens",
@@ -67,6 +104,17 @@ class Input(BaseModel):
     lead_times_weeks: dict[str, tuple[float, float]] = Field(default_factory=dict)
 
 
+class EquivalenceTier(BaseModel):
+    """How an alternative compares on one group of requirements, from its spec-check findings."""
+
+    tier: TierName
+    # equivalent: every finding complies, none needs a person. not_equivalent: a confirmed deviation.
+    # unconfirmed: something is missing, unclear or still needs a person. not_checked: no findings.
+    status: TierStatus
+    topics: list[str] = Field(default_factory=list)  # "system_voltage (complies)", "warranty (missing)"
+    evidence: list[Evidence] = Field(default_factory=list)  # verified quotes, worst finding first
+
+
 class AlternativeProduct(BaseModel):
     product_id: str
     file: str
@@ -82,6 +130,7 @@ class AlternativeProduct(BaseModel):
     gaps: list[str] = Field(default_factory=list)
     timing_status: TimingStatus = "unknown"
     days_late: int | None = None
+    tiers: list[EquivalenceTier] = Field(default_factory=list)
     explanation: str
     evidence: list[Evidence] = Field(default_factory=list)
 
@@ -95,6 +144,12 @@ class Result(BaseModel):
     no_matches: int
     recommended_product_id: str | None = None
     alternatives: list[AlternativeProduct] = Field(default_factory=list)
+    # Using any alternative is an "or approved equal" substitution, which the engineer of record must
+    # approve. True when a full or partial match is offered. A flag for the buyer, not a hand-off.
+    requires_engineer_signoff: bool = False
+    substitution_clause: SubstitutionClause = "not_stated"
+    substitution_evidence: Evidence | None = None  # the spec line, when the spec has one
+    skipped_files: list[str] = Field(default_factory=list)  # catalog PDFs that couldn't be read, and why
     summary: str = ""
 
 
@@ -117,6 +172,29 @@ def _discover_catalog_files(inp: Input) -> list[Path]:
         seen.add(resolved)
         files.append(p)
     return files
+
+
+def _unique_ids(paths: list[Path], taken: set[str]) -> dict[Path, str]:
+    """One id per catalog file: the file name without extension, or folder_name when two files share a
+    name ("abb/datasheet.pdf" -> "abb_datasheet") or it matches the spec's id. Lead times are keyed by it."""
+    stems = Counter(p.stem for p in paths)
+    used = set(taken)
+    ids: dict[Path, str] = {}
+    for p in paths:
+        base = p.stem if stems[p.stem] == 1 and p.stem not in used else f"{p.parent.name}_{p.stem}"
+        candidate, n = base, 2
+        while candidate in used:
+            candidate, n = f"{base}_{n}", n + 1
+        used.add(candidate)
+        ids[p] = candidate
+    return ids
+
+
+def _quick_pages(path: Path) -> list[str]:
+    """Plain page text for shortlisting. No table extraction: that takes about half a second a page, too
+    slow to run on a whole catalog. Only the shortlisted datasheets are loaded in full."""
+    with pymupdf.open(path) as pdf:
+        return [page.get_text() for page in pdf]
 
 
 _MODEL = re.compile(r"\bMODEL\s+([A-Z0-9][A-Z0-9\-/\.]+)", re.IGNORECASE)
@@ -227,6 +305,7 @@ def _check_delivery_timing(
 
 def _classify_match(
     spec_verdict: Literal["passes", "fails", "needs_review"],
+    complies: int,
     deviates: int,
     missing: int,
     unclear: int,
@@ -234,10 +313,18 @@ def _classify_match(
     timing_status: TimingStatus,
 ) -> MatchLevel:
     if spec_verdict == "passes":
+        # Known to arrive late (or possibly late) is never a full match, whatever the search reason.
+        if timing_status in ("late", "at_risk"):
+            return "partial"
         # Searching because the bid is late: only an alternative known to arrive on time is a full match.
         if reason in ("too_late", "both") and timing_status != "on_time":
             return "partial"
         return "full"
+    # Not a pass: a partial match only if most checked requirements are confirmed to comply. A product
+    # that states almost nothing the spec asks for (unrelated, or a scanned datasheet) is no match.
+    checked = complies + deviates + missing + unclear
+    if not checked or complies < MIN_COMPLIES_SHARE_FOR_PARTIAL * checked:
+        return "none"
     if spec_verdict == "needs_review":
         return "partial"
     # Fails spec: only mark partial if it's a single deviation (potentially waivable), else none.
@@ -246,12 +333,74 @@ def _classify_match(
     return "none"
 
 
+def _tier_of(topic: str) -> TierName:
+    words = set(re.split(r"[^a-z0-9]+", topic.lower()))
+    for tier in ("standards", "electrical", "physical", "compatibility"):
+        if words & TIER_WORDS[tier]:
+            return tier
+    return "other"
+
+
+def _equivalence_tiers(findings: list[Finding], product_doc_id: str) -> list[EquivalenceTier]:
+    """Group a candidate's spec-check findings into tiers, each with a status and up to 2 verified quotes
+    (the candidate's own quote where there is one, else the spec's), worst finding first."""
+    severity = {"deviates": 0, "missing": 1, "unclear": 2, "complies": 3}
+    tiers = []
+    for tier in TIER_ORDER:
+        group = sorted((f for f in findings if _tier_of(f.topic) == tier), key=lambda f: severity[f.status])
+        if not group:
+            status = "not_checked"
+        elif any(f.status == "deviates" and not f.needs_human for f in group):
+            status = "not_equivalent"
+        elif all(f.status == "complies" and not f.needs_human for f in group):
+            status = "equivalent"
+        else:
+            status = "unconfirmed"
+        evidence = []
+        for f in group:
+            # The candidate's own quote; for a missing item there is none to give, so the spec's requirement.
+            verified = sorted((e for e in f.evidence if e.verified),
+                              key=lambda e: (e.doc_id == product_doc_id) == (f.status == "missing"))
+            ev = verified[0] if verified else None
+            if ev and len(evidence) < 2 and ev not in evidence:  # UL and ANSI often share one spec line
+                evidence.append(ev)
+        topics = [f"{f.topic} ({f.status}{', a person to check' if f.needs_human and f.status == 'complies' else ''})"
+                  for f in group]
+        tiers.append(EquivalenceTier(tier=tier, status=status, topics=topics, evidence=evidence))
+    return tiers
+
+
+def _substitution_clause(spec_doc: Document) -> tuple[SubstitutionClause, Evidence | None]:
+    """What the spec says about substitutions, with the spec line quoted."""
+    for kind in ("not_allowed", "or_equal"):
+        for page_no, page in enumerate(spec_doc.pages, 1):
+            for line in page.splitlines():
+                if SUBSTITUTION_PATTERNS[kind].search(" ".join(line.split())):
+                    return kind, Evidence(doc_id=spec_doc.doc_id, file=spec_doc.path.name, page=page_no,
+                                          quote=line.strip(), verified=quote_found(line.strip(), page))
+    return "not_stated", None
+
+
 def run(inp: Input) -> AgentOutput[Result]:
     started = time.perf_counter()
     spec_doc = load(inp.spec_path)
     catalog_files = _discover_catalog_files(inp)
-    catalog_docs = [load(p) for p in catalog_files]
-    shortlisted = _shortlist_candidates(spec_doc, catalog_docs, inp.max_candidates)
+    ids = _unique_ids(catalog_files, {spec_doc.doc_id})
+
+    # Shortlist from plain text; a PDF that can't be opened, or has no text to check, is skipped and reported.
+    skipped: list[str] = []
+    quick_docs: list[Document] = []
+    for path in catalog_files:
+        try:
+            pages = _quick_pages(path)
+        except Exception as exc:
+            skipped.append(f"{path.name}: unreadable ({type(exc).__name__}: {str(exc)[:120]})")
+            continue
+        if not any(text.strip() for text in pages):
+            skipped.append(f"{path.name}: no text layer (scanned image?); needs OCR before it can be checked")
+            continue
+        quick_docs.append(Document(ids[path], path, pages))
+    shortlisted = _shortlist_candidates(spec_doc, quick_docs, inp.max_candidates)
 
     alternatives: list[AlternativeProduct] = []
     findings: list[Finding] = []
@@ -260,7 +409,12 @@ def run(inp: Input) -> AgentOutput[Result]:
     models_used: set[str] = set()
 
     errors: list[str] = []
-    for doc in shortlisted:
+    for quick in shortlisted:
+        try:
+            doc = load(quick.path, doc_id=quick.doc_id)  # in full (tables), as the spec check reads it
+        except Exception as exc:
+            errors.append(f"{quick.path.name}: {type(exc).__name__}: {str(exc)[:160]}")
+            continue
         docs_by_id[doc.doc_id] = doc
         manufacturer, model, id_evs = _extract_identity_from_doc(doc)
 
@@ -283,13 +437,19 @@ def run(inp: Input) -> AgentOutput[Result]:
         total_cost += spec_out.cost_usd
         if spec_out.model:
             models_used.add(spec_out.model)
+        # The spec check names this datasheet by its own file name; use this catalog's unique id instead,
+        # so two catalog files with the same name never share (or verify against) each other's quotes.
+        for f in spec_out.findings:
+            for ev in f.evidence:
+                if ev.doc_id != spec_doc.doc_id:
+                    ev.doc_id = doc.doc_id
 
         sr = spec_out.result
         timing_status, days_late = _check_delivery_timing(
             doc.doc_id, inp.order_date, inp.need_by_date, inp.lead_times_weeks
         )
         match = _classify_match(
-            sr.verdict, sr.deviates, sr.missing, sr.unclear, inp.reason, timing_status
+            sr.verdict, sr.complies, sr.deviates, sr.missing, sr.unclear, inp.reason, timing_status
         )
 
         gap_labels = [
@@ -304,10 +464,12 @@ def run(inp: Input) -> AgentOutput[Result]:
         elif timing_status == "unknown" and inp.reason in ("too_late", "both"):
             gap_labels.append("delivery_timing (lead time unknown)")
 
+        tiers = _equivalence_tiers(spec_out.findings, doc.doc_id)
         explanation = (
             f"{manufacturer} ({model}) verified via Expert 1 ({spec_out.run_id}): "
             f"verdict={sr.verdict} ({sr.complies} complies, {sr.deviates} deviates, "
-            f"{sr.missing} missing, {sr.unclear} unclear), timing={timing_status}."
+            f"{sr.missing} missing, {sr.unclear} unclear), timing={timing_status}. Equivalence: "
+            + ", ".join(f"{t.tier} {t.status.replace('_', ' ')}" for t in tiers) + "."
         )
 
         # Combine identity evidence + up to 2 verified spec-check evidence quotes.
@@ -335,6 +497,7 @@ def run(inp: Input) -> AgentOutput[Result]:
                 gaps=gap_labels,
                 timing_status=timing_status,
                 days_late=days_late,
+                tiers=tiers,
                 explanation=explanation,
                 evidence=ev_list,
             )
@@ -378,8 +541,24 @@ def run(inp: Input) -> AgentOutput[Result]:
             "Human review required to evaluate partial matches or source additional datasheets."
         )
 
+    clause, clause_ev = _substitution_clause(spec_doc)
+    signoff = full_n + partial_n > 0
+    if signoff:
+        where = f" (spec p.{clause_ev.page}: \"{clause_ev.quote}\")" if clause_ev else ""
+        summary += {
+            "or_equal": f" The spec allows an approved equal{where}; the engineer of record must still approve "
+                        "any alternative in writing before it is ordered.",
+            "not_allowed": f" The spec does not allow substitutions{where}: an alternative can be used only if "
+                           "the engineer of record grants an exception.",
+            "not_stated": " The spec does not say whether substitutions are allowed; any alternative is an "
+                          "\"or approved equal\" substitution and needs the engineer of record's approval "
+                          "before it is ordered.",
+        }[clause]
+
     if errors:
         summary += f" {len(errors)} candidate(s) could not be checked: " + "; ".join(errors)
+    if skipped:
+        summary += f" {len(skipped)} catalog file(s) skipped: " + "; ".join(skipped)
 
     findings = verify(findings, docs_by_id)
     result = Result(
@@ -391,17 +570,24 @@ def run(inp: Input) -> AgentOutput[Result]:
         no_matches=none_n,
         recommended_product_id=recommended,
         alternatives=alternatives,
+        requires_engineer_signoff=signoff,
+        substitution_clause=clause,
+        substitution_evidence=clause_ev,
+        skipped_files=skipped,
         summary=summary,
     )
 
     output = build_output("product_discovery", inp.project_id, inp.item_id, findings, result, started)
     output.cost_usd = round(total_cost, 4)
     output.model = "+".join(sorted(models_used)) if models_used else None
-    if recommended is None or errors:
+    forbidden = signoff and clause == "not_allowed"
+    if recommended is None or errors or forbidden or skipped:
         output.needs_human = True
         output.human_reason = "; ".join(
             ([] if recommended else ["No full verified match found in local catalog"])
-            + ([f"{len(errors)} candidate(s) could not be checked"] if errors else []))
+            + ([f"{len(errors)} candidate(s) could not be checked"] if errors else [])
+            + (["The spec does not allow substitutions"] if forbidden else [])
+            + ([f"{len(skipped)} catalog file(s) could not be read"] if skipped else []))
     return output
 
 

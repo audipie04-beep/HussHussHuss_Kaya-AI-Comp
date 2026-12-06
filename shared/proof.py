@@ -5,6 +5,7 @@ Findings whose evidence can't be found, or whose confidence is low, are sent to 
 
 import os
 import re
+from collections import Counter
 from difflib import SequenceMatcher
 
 from shared.documents import Document
@@ -16,6 +17,7 @@ THRESHOLD = float(os.getenv("KAYA_CONFIDENCE_THRESHOLD", "0.7"))
 def _normalize(text: str) -> str:
     text = text.lower()
     text = text.translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"',
+                                         "‐": "-", "‑": "-",  # hyphen, non-breaking hyphen
                                          "–": "-", "—": "-", " ": " "}))
     return re.sub(r"\s+", " ", text).strip()
 
@@ -52,7 +54,10 @@ def quote_found(quote: str, text: str) -> bool:
         return False
     start = t.find(q)
     while start >= 0:  # the same words can appear more than once; one clean copy is enough
-        if not _cut_meaning(q, lines, start):
+        # Also not cut from inside a number: "5,000.00 per day" from "$15,000.00 per day".
+        cut_number = ((q[:1].isdigit() and re.search(r"\d[.,]?$", t[:start]))
+                      or (q[-1:].isdigit() and re.match(r",?\d", t[start + len(q):])))
+        if not _cut_meaning(q, lines, start) and not cut_number:
             return True
         start = t.find(q, start + 1)
     if q in t:
@@ -69,7 +74,16 @@ def quote_found(quote: str, text: str) -> bool:
         low -= 1
     while high < len(t) and t[high].isalnum():
         high += 1
+    # A near match may differ in wording, never in a number: "36 months" copied from "12 months"
+    # is a different warranty, however long the rest of the quote is.
+    if Counter(_numbers(q)) - Counter(_numbers(t[low:high])):
+        return False
     return _negations(t[low:high]) == _negations(q) and not _cut_meaning(q, lines, begin)
+
+
+def _numbers(text: str) -> list[str]:
+    """Every number in the text, thousands separators dropped: "$193,500.00" -> "193500.00"."""
+    return [n.replace(",", "") for n in re.findall(r"\d+(?:[.,]\d+)*", text)]
 
 
 def verify(findings: list[Finding], docs: dict[str, Document]) -> list[Finding]:

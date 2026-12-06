@@ -988,5 +988,459 @@ class SpecComplianceTests(unittest.TestCase):
         self.assertAlmostEqual(llm_client._cost(llm_client.GEMINI_PRICES, "gemini-4-hydrogen", 10**6, 10**6), 9.0)
 
 
+def _finding(topic: str, status: str, expected: str, found: str | None, spec_quote: str, spec_page: int,
+             supplier: list[tuple[str, int, str]]) -> Finding:
+    """A model finding: one spec quote, then supplier quotes as (doc_id, page, quote)."""
+    evidence = [Evidence(doc_id="SPEC-01", file="SPEC-01.pdf", page=spec_page, quote=spec_quote)]
+    evidence += [Evidence(doc_id=d, file=f"{d}.pdf", page=pg, quote=q) for d, pg, q in supplier]
+    return Finding(finding_id="F-001", topic=topic, status=status, expected=expected, found=found,
+                   explanation="Model explanation.", confidence=0.9, needs_human=False, evidence=evidence)
+
+
+WARRANTY_SPEC = "Manufacturer shall provide a minimum 5-year parts and labor warranty."
+STANDARDS_SPEC = "Listed to UL 1558 and ANSI C37.20.1."
+
+
+class DepthRuleTests(unittest.TestCase):
+    """New rules: "not stated" is never a deviation, UL/ANSI is not IEC, optional repeat runs.
+    Each rule has a case it must catch and a clean case it must leave alone."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.spec_doc = load(_make_pdf(root / "SPEC-01.pdf", SPEC_PAGES))
+        self.vendor_a = load(_make_pdf(root / "DS-VA-01.pdf", VENDOR_A_FAILING_PAGES))
+        self.disclaimer = load(_make_pdf(root / "DS-ABB-01.pdf", [
+            "Bulletin: Low-voltage switchgear\nRated voltage: 480Y/277V, 60 Hz.\n",
+            "ABB makes no\nrepresentations or warranties of any kind,\nexpress or implied.\n"
+            "ABB reserves the right to discontinue products without notice.\n",
+        ]))
+        self.mixed_line = load(_make_pdf(root / "DS-VD-01.pdf", [
+            "Warranty: 3 years. Specifications subject to change without notice.\n",
+        ]))
+        self.iec_only = load(_make_pdf(root / "DS-IEC-01.pdf", [
+            "Certifications: type tested to IEC 61439-1 and IEC 61439-2.\n",
+        ]))
+        self.ul_and_iec = load(_make_pdf(root / "DS-ULIEC-01.pdf", [
+            "Certifications: UL 1558 and ANSI C37.20.1 listed. Also certified to IEC 61439-2.\n",
+        ]))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _process(self, finding: Finding, vendor) -> Finding:
+        return post_process_findings([finding], self.spec_doc, [vendor])[0]
+
+    # --- "not stated" is never a deviation ---
+
+    def test_found_not_stated_deviation_becomes_missing(self) -> None:
+        f = self._process(_finding("warranty", "deviates", WARRANTY_SPEC, "Not stated in the submittal.",
+                                   WARRANTY_SPEC, 2, []), self.vendor_a)
+        self.assertEqual(f.status, "missing")
+        self.assertIsNone(f.found)
+        self.assertTrue(f.needs_human)
+        self.assertIn("Changed from deviates to missing", f.explanation)
+        self.assertNotEqual(compute_verdict([f])[1], "fails")
+
+    def test_disclaimer_quote_is_not_a_warranty_answer(self) -> None:
+        # The ABB case: the only "warranty" words in the bulletin are its legal disclaimer. Live runs
+        # labeled it "deviates" once and "unclear" once; either way the vendor never stated a warranty.
+        for status in ("deviates", "unclear", "complies"):
+            with self.subTest(status=status):
+                f = self._process(_finding("warranty", status, WARRANTY_SPEC, "makes no warranties",
+                                           WARRANTY_SPEC, 2,
+                                           [("DS-ABB-01", 2, "representations or warranties of any kind")]),
+                                  self.disclaimer)
+                self.assertEqual(f.status, "missing")
+                self.assertIsNone(f.found)
+                self.assertIn("legal boilerplate", f.explanation)
+                self.assertIn("representations or warranties of any kind", f.explanation)  # still traceable
+                self.assertEqual([e.doc_id for e in f.evidence], ["SPEC-01"])  # but no longer cited
+
+    def test_unclear_with_a_real_supplier_quote_stays_unclear(self) -> None:
+        f = self._process(_finding("arc_flash", "unclear", "ERMS required on main breaker.",
+                                   "Optional, consult factory for pricing.",
+                                   "Energy-reducing maintenance switch (ERMS) required on main breaker.", 2,
+                                   [("DS-VA-01", 2, "Optional, consult factory for pricing.")]), self.vendor_a)
+        self.assertEqual(f.status, "unclear")
+        self.assertNotIn("Changed from", f.explanation)
+
+    def test_real_deviations_are_left_alone(self) -> None:
+        cases = [
+            # A real value after the "not specified" words.
+            ("main_bus_material", "Copper not specified, tin-plated aluminum bus offered",
+             "MAIN BUS RATING: 2000A continuous, silver-plated copper bus bars.", 1,
+             ("DS-VA-01", 1, "Main Bus: 2000A continuous, tin-plated aluminum bus bars."), self.vendor_a),
+            ("warranty", "3-year limited manufacturer warranty", WARRANTY_SPEC, 2,
+             ("DS-VA-01", 2, "Standard Warranty: 3-year limited manufacturer warranty."), self.vendor_a),
+            # The warranty shares its line with boilerplate, but the quote holds the real number.
+            ("warranty", "3 years", WARRANTY_SPEC, 2, ("DS-VD-01", 1, "Warranty: 3 years."), self.mixed_line),
+        ]
+        for topic, found, spec_quote, page, supplier, vendor in cases:
+            with self.subTest(found=found):
+                f = self._process(_finding(topic, "deviates", spec_quote, found, spec_quote, page, [supplier]), vendor)
+                self.assertEqual(f.status, "deviates")
+                self.assertNotIn("Changed from", f.explanation)
+
+    def test_bare_none_is_not_treated_as_not_stated(self) -> None:
+        # "None" can be the supplier's real answer, so it is not read as "not stated".
+        f = _finding("warranty", "deviates", WARRANTY_SPEC, "None", WARRANTY_SPEC, 2,
+                     [("DS-VA-01", 2, "Standard Warranty: 3-year limited manufacturer warranty.")])
+        self.assertEqual(self._process(f, self.vendor_a).status, "deviates")
+
+    # --- UL/ANSI is not interchangeable with IEC ---
+
+    def test_iec_only_supplier_cannot_comply_with_ul_spec(self) -> None:
+        f = self._process(_finding("standards", "complies", STANDARDS_SPEC, "IEC 61439-1 and IEC 61439-2",
+                                   STANDARDS_SPEC, 1,
+                                   [("DS-IEC-01", 1, "type tested to IEC 61439-1 and IEC 61439-2")]), self.iec_only)
+        self.assertEqual(f.status, "unclear")
+        self.assertTrue(f.needs_human)
+        self.assertLessEqual(f.confidence, 0.6)
+        self.assertIn("UL/ANSI", f.explanation)
+
+    def test_supplier_listing_the_us_standards_still_complies(self) -> None:
+        for vendor, doc_id, quote in (
+            (self.vendor_a, "DS-VA-01", "Certifications: UL 1558 and ANSI C37.20.1 listed."),
+            (self.ul_and_iec, "DS-ULIEC-01", "UL 1558 and ANSI C37.20.1 listed"),
+        ):
+            with self.subTest(doc_id=doc_id):
+                f = self._process(_finding("standards", "complies", STANDARDS_SPEC, "UL 1558 and ANSI C37.20.1",
+                                           STANDARDS_SPEC, 1, [(doc_id, 1, quote)]), vendor)
+                self.assertEqual(f.status, "complies")
+                self.assertFalse(f.needs_human)
+
+    # --- optional repeat runs ---
+
+    def _fake_run(self, verdict: str):
+        from agents.spec_compliance.agent import Result
+        from shared.schemas import AgentOutput
+
+        return AgentOutput[Result](
+            agent="spec_compliance", run_id="r", project_id="p", item_id="i", findings=[],
+            result=Result(vendor_id="V-A", complies=1, deviates=0, missing=0, unclear=0, verdict=verdict,
+                          summary=f"{verdict} summary"),
+            overall_confidence=0.9, needs_human=False, cost_usd=0.01)
+
+    def test_verdict_that_changes_between_runs_goes_to_a_person(self) -> None:
+        runs = iter([self._fake_run("passes"), self._fake_run("fails"), self._fake_run("passes")])
+        with patch("agents.spec_compliance.agent._run_once", side_effect=lambda inp: next(runs)):
+            out = run(Input(project_id="p", item_id="i", spec_path="s.pdf", product_paths=["p.pdf"], consistency_runs=3))
+        self.assertEqual(out.result.verdict_runs, ["passes", "fails", "passes"])
+        self.assertEqual(out.result.verdict, "needs_review")
+        self.assertTrue(out.needs_human)
+        self.assertIn("changed across 3 runs", out.human_reason)
+        self.assertAlmostEqual(out.cost_usd, 0.03)
+
+    def test_stable_verdict_and_single_run_are_unchanged(self) -> None:
+        with patch("agents.spec_compliance.agent._run_once", side_effect=lambda inp: self._fake_run("passes")) as call:
+            out = run(Input(project_id="p", item_id="i", spec_path="s.pdf", product_paths=["p.pdf"], consistency_runs=3))
+        self.assertEqual((out.result.verdict, out.needs_human, call.call_count), ("passes", False, 3))
+        with patch("agents.spec_compliance.agent._run_once", side_effect=lambda inp: self._fake_run("passes")) as call:
+            out = run(Input(project_id="p", item_id="i", spec_path="s.pdf", product_paths=["p.pdf"]))  # default: one run
+        self.assertEqual((out.result.verdict, out.result.verdict_runs, call.call_count), ("passes", [], 1))
+
+
+REAL_SPEC = Path("data/spec/spec.pdf")
+REAL_ABB = Path("data/datasheets/real/abb_reliagear_lv_sg.pdf")
+REAL_VENDOR_B = Path("data/datasheets/vendor_b.pdf")
+ABB_ID = "abb_reliagear_lv_sg"
+
+# An ideal model answer for the compliant synthetic vendor: (topic, spec page, spec quote, vendor page, vendor quote).
+VENDOR_B_ANSWERS = [
+    ("system_voltage", 1, "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded.", 1,
+     "Rated Voltage: 0.48 kV (480Y/277V), 3-phase, 4-wire, 60 Hz solidly grounded system."),
+    ("main_bus_ampacity", 1, "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient.", 1,
+     "Continuous Current: 2000A main bus rated at 40 degrees C ambient."),
+    ("main_bus_material", 1, "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable).",
+     1, "Bus Material: 100% silver-plated electrolytic copper bus bars throughout."),
+    ("short_circuit_rating", 1, "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC.", 1,
+     "Interrupting Rating: 65,000 A (65 kA) RMS symmetrical at 480V AC."),
+    ("applicable_standards", 1, "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1.",
+     1, "Standards Compliance: UL 1558 listed switchgear meeting ANSI C37.20.1; breakers UL 1066 / ANSI C37.16."),
+    ("circuit_breakers", 1, "Circuit Breakers: Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16.", 1,
+     "Standards Compliance: UL 1558 listed switchgear meeting ANSI C37.20.1; breakers UL 1066 / ANSI C37.16."),
+    ("enclosure_rating", 1, "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure.", 1,
+     "Enclosure Construction: NEMA 1 indoor dead-front ventilated steel, ANSI 61 gray powder coat."),
+    ("finish", 1, "Finish: Manufacturer standard ANSI 61 light gray powder coat finish.", 1,
+     "Enclosure Construction: NEMA 1 indoor dead-front ventilated steel, ANSI 61 gray powder coat."),
+    ("main_breaker_trip_unit", 2, "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, "
+     "Ground-fault) trip unit.", 2, "Main Breaker Trip Unit: Digital LSIG trip unit with factory-installed ERMS arc-flash "
+     "maintenance switch."),
+    ("arc_flash_maintenance_switch", 2, "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required "
+     "on the main breaker.", 2, "Main Breaker Trip Unit: Digital LSIG trip unit with factory-installed ERMS arc-flash "
+     "maintenance switch."),
+    ("metering_and_communications", 2, "Metering and Communications: Digital power meter with native Modbus TCP/IP "
+     "Ethernet communications.", 2, "Metering: Native Modbus TCP/IP Ethernet digital power meter mounted on main "
+     "compartment door."),
+    ("seismic_qualification", 2, "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D.",
+     2, "Seismic Rating: Shake-table certified to IBC Seismic Design Category D (Ip = 1.5)."),
+    ("factory_testing", 2, "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests.",
+     2, "Factory Production Testing: Complete ANSI C37.20.1 dielectric and functional test report provided."),
+    ("warranty", 2, "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning.", 2,
+     "Warranty: 60 months (5 years) comprehensive parts and labor warranty from commissioning."),
+]
+
+
+def _two_sided(topic: str, status: str, spec_quote: str, supplier_quote: str, supplier_id: str, *, spec_id: str = "SPEC-01",
+               spec_page: int = 1, supplier_page: int = 1, found: str | None = "as quoted", fid: str = "F-001") -> Finding:
+    return Finding(finding_id=fid, topic=topic, status=status, found=found, explanation="Model explanation.",
+                   confidence=0.95, evidence=[
+                       Evidence(doc_id=spec_id, file=f"{spec_id}.pdf", page=spec_page, quote=spec_quote),
+                       Evidence(doc_id=supplier_id, file=f"{supplier_id}.pdf", page=supplier_page, quote=supplier_quote)])
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Regression tests for the review findings. Each fix has a case it must catch and a clean case it must leave alone."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.spec_pdf = _make_pdf(self.root / "SPEC-01.pdf", SPEC_PAGES)
+        self.spec_doc = load(self.spec_pdf)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _vendor(self, lines: str, name: str = "DS-VX-01"):
+        return load(_make_pdf(self.root / f"{name}.pdf", [lines]))
+
+    def _real(self):
+        if not (REAL_SPEC.exists() and REAL_ABB.exists()):
+            self.skipTest("real datasheets not present")
+        return load(REAL_SPEC), load(REAL_ABB)
+
+    # --- 1. a product-family datasheet or an "Options" row is not a compliance ---
+
+    def test_product_family_rows_are_unclear_not_complies(self) -> None:
+        spec, abb = self._real()
+        rows = [("main_bus_material", "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not "
+                 "acceptable).", "| Bus plating |  |  |  | Silver/tin |"),
+                ("short_circuit_rating", "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC.",
+                 "| ANSI short circuit rating |  |  |  | 65 kA/85 kA/100 kA |"),
+                ("main_bus_ampacity", "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient.",
+                 "| Main bus |  |  |  | 2000 A/4000 A |")]
+        for topic, spec_q, abb_q in rows:
+            with self.subTest(topic=topic):
+                f = post_process_findings([_two_sided(topic, "complies", spec_q, abb_q, ABB_ID, spec_id="spec",
+                                                      supplier_page=4)], spec, [abb])[0]
+                self.assertEqual([e.verified for e in f.evidence], [True, True])  # quotes are real...
+                self.assertEqual(f.status, "unclear")  # ...but don't show which option is quoted
+                self.assertTrue(f.needs_human)
+                self.assertIn("product family", f.explanation)
+                self.assertEqual(compute_verdict([f])[1], "needs_review")
+
+    def test_row_under_an_options_heading_is_unclear(self) -> None:
+        spec, abb = self._real()
+        f = post_process_findings([_two_sided(
+            "arc_flash_maintenance_switch", "complies", "Energy-reducing maintenance switch (ERMS) required on the main "
+            "breaker.", "Maintenance Switch/RELT Switch", ABB_ID, spec_id="spec", spec_page=2, supplier_page=4,
+            found="Maintenance Switch/RELT Switch")], spec, [abb])[0]
+        self.assertEqual(f.status, "unclear")
+        self.assertTrue(f.needs_human)
+        self.assertIn("Options", f.explanation)
+        # The same in plain text: an OPTIONAL ACCESSORIES heading above the quoted line.
+        vendor = self._vendor("PROTECTION\nLSIG trip unit included.\nOPTIONAL ACCESSORIES\nERMS maintenance switch.\n")
+        f = post_process_findings([_two_sided("arc_flash_maintenance_switch", "complies", "Energy-reducing maintenance "
+                                              "switch (ERMS) required on main breaker.", "ERMS maintenance switch.",
+                                              "DS-VX-01", spec_page=2)], self.spec_doc, [vendor])[0]
+        self.assertEqual(f.status, "unclear")
+
+    def test_single_value_rows_and_standard_notation_still_comply(self) -> None:
+        spec, abb = self._real()
+        for topic, spec_q, abb_q in (
+                ("main_breaker_trip_unit", "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, "
+                 "Ground-fault) trip unit.", "| Trip unit |  |  |  | Ekip Hi-Touch LSIG |"),
+                ("finish", "Finish: Manufacturer standard ANSI 61 light gray powder coat finish.",
+                 "| Paint |  |  |  | Gray ANSI 61 |")):
+            with self.subTest(topic=topic):
+                f = post_process_findings([_two_sided(topic, "complies", spec_q, abb_q, ABB_ID, spec_id="spec",
+                                                      spec_page=2 if "trip" in topic else 1, supplier_page=4)],
+                                          spec, [abb])[0]
+                self.assertEqual((f.status, f.needs_human), ("complies", False), f.explanation)
+        # "480/277V" is a system voltage, "50/60 Hz" a dual rating, "TCP/IP" a protocol, "UL 1066 / ANSI" two standards.
+        vendor = self._vendor("Rated Voltage: 480/277V, 3-phase, 4-wire, 50/60 Hz.\n"
+                              "Metering: Native Modbus TCP/IP Ethernet power meter.\n"
+                              "Breakers: drawout, UL 1066 / ANSI C37.16 listed.\n"
+                              "PROTECTION\nERMS maintenance switch included as standard.\n")
+        for topic, spec_q, quote in (
+                ("system_voltage", "1.1 SYSTEM VOLTAGE: 480Y/277V, 3-phase, 4-wire, 60 Hz.",
+                 "Rated Voltage: 480/277V, 3-phase, 4-wire, 50/60 Hz."),
+                ("standards", "1.4 STANDARDS: Listed to UL 1558 and ANSI C37.20.1.", "Breakers: drawout, UL 1066 / ANSI C37.16 listed."),
+                ("arc_flash_maintenance_switch", "1.6 ARC-FLASH: Energy-reducing maintenance switch (ERMS) required on main breaker.",
+                 "ERMS maintenance switch included as standard.")):
+            with self.subTest(topic=topic):
+                page = 2 if "arc" in topic else 1
+                f = post_process_findings([_two_sided(topic, "complies", spec_q, quote, "DS-VX-01", spec_page=page)],
+                                          self.spec_doc, [vendor])[0]
+                self.assertNotIn("product family", f.explanation)
+                self.assertNotIn("heading", f.explanation)
+
+    def test_ideal_answer_for_the_compliant_vendor_still_passes(self) -> None:
+        if not (REAL_SPEC.exists() and REAL_VENDOR_B.exists()):
+            self.skipTest("sample PDFs not present")
+        findings = [_two_sided(t, "complies", sq, vq, "vendor_b", spec_id="spec", spec_page=sp, supplier_page=vp,
+                               fid=f"F-{i:03d}") for i, (t, sp, sq, vp, vq) in enumerate(VENDOR_B_ANSWERS, 1)]
+        out = post_process_findings(findings, load(REAL_SPEC), [load(REAL_VENDOR_B)])
+        self.assertEqual([(f.topic, f.status, f.needs_human) for f in out if f.status != "complies" or f.needs_human], [])
+        self.assertEqual(compute_verdict(out)[1], "passes")
+
+    # --- 2. a quote holding a number is never boilerplate ---
+
+    def test_number_in_quote_is_never_boilerplate(self) -> None:
+        line = "Warranty: 3 years from shipment. Specifications subject to change without notice."
+        vendor = self._vendor(line + "\n")
+        f = post_process_findings([_two_sided("warranty", "deviates", WARRANTY_SPEC, line, "DS-VX-01", spec_page=2,
+                                              found="3 years")], self.spec_doc, [vendor])[0]
+        self.assertEqual(f.status, "deviates")
+        self.assertEqual([e.doc_id for e in f.evidence], ["SPEC-01", "DS-VX-01"])  # the supplier quote is kept
+        self.assertEqual(compute_verdict([f])[1], "fails")
+        # Clean case: a number-free disclaimer is still boilerplate, not a warranty answer.
+        vendor = self._vendor("ABB makes no\nrepresentations or warranties of any kind,\nexpress or implied.\n", "DS-ABB-02")
+        f = post_process_findings([_two_sided("warranty", "deviates", WARRANTY_SPEC,
+                                              "representations or warranties of any kind", "DS-ABB-02", spec_page=2)],
+                                  self.spec_doc, [vendor])[0]
+        self.assertEqual(f.status, "missing")
+
+    # --- 3. a requirement the model never checked stays "unclear" and is not a vendor question ---
+
+    def _two_pass(self, requirements, *replies, vendor_lines: str = VENDOR_A_FAILING_PAGES[0], **kw):
+        vendor = _make_pdf(self.root / "DS-VA-01.pdf", [vendor_lines] if isinstance(vendor_lines, str) else vendor_lines)
+        queue = iter([SpecRequirementList(requirements=requirements), *replies])
+        with patch("agents.spec_compliance.agent.ask_structured",
+                   side_effect=lambda *a, **k: LLMResult(parsed=next(queue), model="m", cost_usd=0, seconds=0)):
+            return run(Input(item_id="SWGR-480V-01", vendor_id="V-A", spec_path=str(self.spec_pdf),
+                             product_paths=[str(vendor)], enable_self_repair=False, **kw))
+
+    VOLT_REQ = SpecRequirement(req_id="R-001", topic="system_voltage", expected="480Y/277V", spec_page=1,
+                               spec_quote="1.1 SYSTEM VOLTAGE: 480Y/277V, 3-phase, 4-wire, 60 Hz.")
+    WARR_REQ = SpecRequirement(req_id="R-002", topic="warranty", expected="5-year", spec_page=2,
+                               spec_quote="1.7 WARRANTY: Manufacturer shall provide a minimum 5-year parts and labor warranty.")
+
+    def _volt(self):
+        return _two_sided("system_voltage", "complies", self.VOLT_REQ.spec_quote,
+                          "Rated Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz.", "DS-VA-01")
+
+    def test_skipped_requirement_stays_unclear_and_is_not_a_vendor_question(self) -> None:
+        out = self._two_pass([self.VOLT_REQ, self.WARR_REQ], Reply(findings=[self._volt()]), Reply(findings=[]))
+        warranty = next(f for f in out.findings if f.topic == "warranty")
+        self.assertEqual(warranty.status, "unclear")
+        self.assertTrue(warranty.needs_human)
+        self.assertIn("did not check it", warranty.explanation)
+        self.assertNotIn("missing", warranty.explanation)
+        self.assertEqual(out.result.gaps, [])  # nothing for the drafter to ask the vendor
+        self.assertEqual(out.result.verdict, "needs_review")
+        # Clean case: a requirement the model checked and found missing is still a vendor question.
+        missing = Finding(finding_id="F-002", topic="warranty", status="missing", explanation="Not in the datasheet.",
+                          confidence=0.9, evidence=[Evidence(doc_id="SPEC-01", file="SPEC-01.pdf", page=2,
+                                                             quote=self.WARR_REQ.spec_quote)])
+        out = self._two_pass([self.VOLT_REQ, self.WARR_REQ], Reply(findings=[self._volt(), missing]))
+        self.assertEqual([(g.topic, g.status) for g in out.result.gaps], [("warranty", "missing")])
+
+    # --- 4. a verified supplier quote saying "Not provided" is the supplier's answer ---
+
+    def test_verified_not_provided_quote_stays_a_deviation(self) -> None:
+        line = "Energy-reducing maintenance switch (ERMS): Not provided."
+        vendor = self._vendor(line + "\n")
+        f = post_process_findings([_two_sided("arc_flash_maintenance_switch", "deviates", "Energy-reducing maintenance "
+                                              "switch (ERMS) required on main breaker.", line, "DS-VX-01", spec_page=2,
+                                              found="Not provided")], self.spec_doc, [vendor])[0]
+        self.assertEqual(f.status, "deviates")
+        self.assertEqual(compute_verdict([f])[1], "fails")
+        # Clean case: "Not stated" with no supplier quote at all is still missing.
+        f = post_process_findings([_finding("warranty", "deviates", WARRANTY_SPEC, "Not stated", WARRANTY_SPEC, 2, [])],
+                                  self.spec_doc, [vendor])[0]
+        self.assertEqual(f.status, "missing")
+
+    # --- 5. an equipment voltage rating at or above the system voltage complies ---
+
+    def test_voltage_ceiling_rating_at_or_above_system_voltage_complies(self) -> None:
+        from agents.spec_compliance.unit_checker import compare_verified_quotes
+
+        system = ["System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded."]
+        for quote in ("635VAC Maximum", "Rated voltage up to 600 V", "600 V class switchgear"):
+            with self.subTest(quote=quote):
+                self.assertEqual(compare_verified_quotes("system_voltage", system, [quote])[0], "math_complies")
+        self.assertEqual(compare_verified_quotes("rated_voltage", ["Rated 600V class or higher."], ["635VAC Maximum"])[0],
+                         "math_complies")
+        # Clean cases: a ceiling below the system voltage, or a plain different voltage, still deviates.
+        self.assertEqual(compare_verified_quotes("system_voltage", system, ["240 V maximum"])[0], "math_deviates")
+        self.assertEqual(compare_verified_quotes("system_voltage", system, ["System voltage: 600 V"])[0], "math_deviates")
+
+    # --- 6. incomplete coverage is flagged, not passed ---
+
+    def test_single_pass_cannot_pass_without_a_requirement_list(self) -> None:
+        vendor = _make_pdf(self.root / "DS-VA-01.pdf", VENDOR_A_FAILING_PAGES)
+        with patch("agents.spec_compliance.agent.ask_structured", return_value=LLMResult(
+                parsed=Reply(findings=[self._volt()]), model="m", cost_usd=0, seconds=0)):
+            out = run(Input(item_id="X", spec_path=str(self.spec_pdf), product_paths=[str(vendor)], two_pass=False))
+        self.assertEqual(out.result.verdict, "needs_review")
+        self.assertTrue(out.needs_human)
+        self.assertIn("Single-pass", out.result.summary)
+
+    def test_spec_page_with_no_extracted_requirement_is_flagged(self) -> None:
+        out = self._two_pass([self.VOLT_REQ], Reply(findings=[self._volt()]))
+        flagged = [f for f in out.findings if f.topic == "spec_page_2_requirements"]
+        self.assertEqual(len(flagged), 1)
+        self.assertEqual(flagged[0].status, "unclear")
+        self.assertTrue(flagged[0].evidence[0].verified)  # cites the spec line it found
+        self.assertEqual(out.result.verdict, "needs_review")
+        # Clean case: every page with requirements covered, every requirement complies -> passes.
+        spec = _make_pdf(self.root / "SPEC-01.pdf", ["1.1 SYSTEM VOLTAGE: 480Y/277V, 3-phase, 4-wire, 60 Hz.\n",
+                                                     "1.7 WARRANTY: Manufacturer shall provide a minimum 5-year parts "
+                                                     "and labor warranty.\n"])
+        self.spec_pdf = spec
+        warranty = _two_sided("warranty", "complies", self.WARR_REQ.spec_quote, "Warranty: 5-year parts and labor "
+                              "warranty.", "DS-VA-01", spec_page=2, supplier_page=1, fid="F-002")
+        out = self._two_pass([self.VOLT_REQ, self.WARR_REQ], Reply(findings=[self._volt(), warranty]),
+                             vendor_lines="Rated Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz.\n"
+                                          "Warranty: 5-year parts and labor warranty.\n")
+        self.assertEqual(out.result.verdict, "passes", out.result.summary)
+
+    # --- 13. consistency runs ---
+
+    def test_failed_extra_run_keeps_the_first_answer_for_a_person(self) -> None:
+        first = DepthRuleTests._fake_run(self, "fails")
+        calls = iter([first, RuntimeError("Reply did not match the expected schema"), first.model_copy(deep=True)])
+
+        def fake(inp):
+            item = next(calls)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        with patch("agents.spec_compliance.agent._run_once", side_effect=fake):
+            out = run(Input(item_id="i", spec_path="s.pdf", product_paths=["p.pdf"], consistency_runs=3))
+        self.assertEqual(out.result.verdict, "fails")  # the two runs that finished agree
+        self.assertEqual(out.result.verdict_runs, ["fails", "error", "fails"])
+        self.assertTrue(out.needs_human)
+        self.assertIn("1 of 3 consistency runs failed", out.human_reason)
+
+    def test_extra_runs_do_not_write_visual_proofs(self) -> None:
+        seen = []
+
+        def fake(inp):
+            seen.append(inp.highlight_dir)
+            return DepthRuleTests._fake_run(self, "passes")
+
+        with patch("agents.spec_compliance.agent._run_once", side_effect=fake):
+            out = run(Input(item_id="i", spec_path="s.pdf", product_paths=["p.pdf"], consistency_runs=3,
+                            highlight_dir="proofs"))
+        self.assertEqual(seen, ["proofs", None, None])
+        self.assertFalse(out.needs_human)  # clean case: three agreeing runs need no person
+
+    def test_blank_or_bad_consistency_runs_setting_falls_back_to_one(self) -> None:
+        import os
+        import subprocess
+        import sys
+
+        for value in ("", "three"):
+            with self.subTest(value=value):
+                done = subprocess.run(
+                    [sys.executable, "-c", "from agents.spec_compliance.agent import CONFIG; print(CONFIG['consistency_runs'])"],
+                    env={**os.environ, "KAYA_SPEC_CONSISTENCY_RUNS": value}, capture_output=True, text=True)
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, "1"), done.stderr[-300:])
+
+
 if __name__ == "__main__":
     unittest.main()

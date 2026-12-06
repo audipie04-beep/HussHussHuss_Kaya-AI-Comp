@@ -9,6 +9,7 @@ Run: python -m agents.spec_compliance.agent path/to/input.json
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import time
@@ -94,6 +95,65 @@ CONDITIONAL_PATTERNS = [re.compile(p) for p in (
     r"\b(?:price )?adder\b", r"\b(?:available|sold) separately\b", r"\bnot standard\b", r"\bif specified\b",
 )]
 
+def _env_runs(name: str) -> int:
+    """A positive whole number from the environment; blank or bad values fall back to 1 (no crash at import)."""
+    try:
+        return max(1, int(os.environ.get(name, "1").strip()))
+    except ValueError:
+        return 1
+
+
+# Settings for the newer rules, in one place. Change them here (or by environment variable), not in the code.
+CONFIG = {
+    # A finding's `found` text that means the supplier documents say nothing about the requirement.
+    # "Not stated" is never a deviation (or a compliance): it becomes "missing", so the vendor is asked.
+    # Only a `found` that says nothing else counts: "Copper not specified, aluminum offered" is a deviation.
+    # A bare "None" or "N/A" is left alone: on a datasheet it can be the supplier's real answer.
+    "not_stated_patterns": (
+        r"\bnot (?:stated|specified|mentioned|provided|listed|given|shown|indicated|documented|found)\b",
+        r"\bno (?:mention|information|data|details?)\b", r"\bdoes(?:n't| not) (?:state|specify|mention|say)\b",
+        r"^\s*unknown\s*$",
+    ),
+    # Words that join a second statement onto the first; a `found` holding one is not just "not stated".
+    "second_statement": r"[;:,()]|\.\s|\b(?:but|however|while|whereas|instead|and|only)\b",
+    # Legal boilerplate printed on most datasheets. A quote from such a line says nothing about the
+    # product: ABB's bulletin names "warranties" only in "makes no representations or warranties of any kind".
+    "boilerplate_patterns": (
+        r"\bwarranties of any kind\b", r"\bmakes? no (?:representations?|warrant)", r"\breserves? the right\b",
+        r"\bwithout (?:prior )?notice\b", r"\ball rights reserved\b", r"\bcopyright\b|©",
+        r"\bfor (?:general )?information(?:al)? purposes only\b", r"\bsubject to change\b",
+    ),
+    # US standards families a spec can require. An international standard (IEC, EN) is not a substitute:
+    # a "complies" that rests on IEC alone becomes "unclear" and goes to a person.
+    "us_standards": {"UL": r"\bul\b", "ANSI": r"\bansi\b", "NEMA": r"\bnema\b", "IEEE": r"\bieee\b"},
+    "international_standards": r"\biec\b|\ben ?\d{3,}|\bce[- ]mark",
+    # How many times run() checks the same documents. Above 1, a verdict that changes between runs
+    # becomes needs_review and goes to a person. Each run costs model calls, so the default is 1.
+    "consistency_runs": _env_runs("KAYA_SPEC_CONSISTENCY_RUNS"),
+    # Words that are alternatives for one choice on a product-family datasheet ("Silver/tin", "Yes/no").
+    # A supplier line offering two of them joined by "/" doesn't say which one this product has.
+    "alternative_words": {"copper", "cu", "aluminum", "aluminium", "al", "silver", "tin", "yes", "no", "indoor",
+                          "outdoor", "fixed", "drawout", "draw-out", "lsi", "lsig", "li", "lig", "top", "bottom"},
+    # A section heading (table row or line of its own) that puts the items under it on an options list.
+    "options_heading": r"^(?:optional (?:accessories|equipment|features|items)|options?|accessories|optional)\s*:?$",
+    # Words on a spec page that mark a requirement; a page with one but no extracted requirement is flagged.
+    "requirement_words": r"\b(?:shall|must|required|minimum)\b",
+}
+NOT_STATED = [re.compile(p) for p in CONFIG["not_stated_patterns"]]
+ALTERNATIVE_WORDS = CONFIG["alternative_words"]
+OPTIONS_HEADING = re.compile(CONFIG["options_heading"])
+REQUIREMENT_WORDS = re.compile(CONFIG["requirement_words"], re.IGNORECASE)
+# Several values joined by "/" for one rating ("65 kA/85 kA/100 kA", "2000 A/4000 A", "50%/100%").
+_ALT_VALUE = r"\d[\d,]*(?:\.\d+)?\s*(?:kaic|ka|vac|kv|v|a|%|hz|w|in\.?)?"
+ALT_VALUES = re.compile(rf"(?<![\w.]){_ALT_VALUE}(?:\s*/\s*{_ALT_VALUE})+(?!\w)")
+ALT_WORDS = re.compile(r"\b[a-z][a-z-]*(?:\s*/\s*[a-z][a-z-]*)+\b")
+# Marks a finding the agent made for a requirement the model never checked against the supplier documents.
+NOT_CHECKED = "[Not checked]"
+SECOND_STATEMENT = re.compile(CONFIG["second_statement"])
+BOILERPLATE = [re.compile(p) for p in CONFIG["boilerplate_patterns"]]
+US_STANDARDS = {name: re.compile(p) for name, p in CONFIG["us_standards"].items()}
+INTERNATIONAL_STANDARDS = re.compile(CONFIG["international_standards"])
+
 # Words too general to link a contradiction to a finding on their own ("bus" fits both bus material
 # and bus ampacity).
 GENERIC_TOPIC_WORDS = {"main", "bus", "rating", "ratings", "system", "type", "unit", "general", "product"}
@@ -169,6 +229,114 @@ def _about_topic(finding: Finding, lines: str, spec_quotes: list[str]) -> bool:
     return bool(stems(topic) & stems(line_words)) or bool(codes & line_words)
 
 
+def _not_stated(finding: Finding, docs_by_id: dict[str, Document], product_doc_ids: set[str]) -> str | None:
+    """Why a complies/deviates/unclear finding really means "the supplier documents don't say", or None.
+
+    Either the model's own `found` says so ("Not stated") and no verified supplier quote backs the
+    finding, or it gives no value and no supplier quote at all, or every verified supplier quote comes
+    from legal boilerplate (a disclaimer). A verified supplier quote that itself says "Not provided" is
+    the supplier's answer, not silence, so it is left alone.
+    """
+    found = _normalize(finding.found or "")
+    supplier = [ev for ev in finding.evidence if ev.verified and ev.doc_id in product_doc_ids]
+    if (not supplier and found and any(p.search(found) for p in NOT_STATED)
+            and not SECOND_STATEMENT.search(found.rstrip(". "))):
+        return f"the finding itself says '{finding.found}'"
+    if supplier and all(_is_boilerplate(ev, docs_by_id) for ev in supplier):
+        quotes = "; ".join(f"'{ev.quote}' ({ev.file} p.{ev.page})" for ev in supplier)
+        return f"the only supplier quote, {quotes}, is legal boilerplate, not a statement about the product"
+    if not found and not any(ev.doc_id in product_doc_ids for ev in finding.evidence):
+        return "there is no supplier value or supplier quote"  # an unverified quote goes to repair instead
+    return None
+
+
+def _is_boilerplate(ev: Evidence, docs_by_id: dict[str, Document]) -> bool:
+    """A quote from a legal disclaimer. A quote holding a number is never boilerplate, even if its line
+    also says "subject to change" ("Warranty: 3 years. Specifications subject to change without notice."
+    states a warranty). A number-free quote is boilerplate if it, or the line it comes from, is."""
+    if re.search(r"\d", ev.quote):
+        return False
+    return (any(p.search(_normalize(ev.quote)) for p in BOILERPLATE)
+            or any(p.search(_source_lines(ev, docs_by_id)) for p in BOILERPLATE))
+
+
+def _not_checked(finding: Finding) -> bool:
+    """A finding the agent added for a requirement the model never checked against the supplier documents."""
+    return finding.explanation.startswith(NOT_CHECKED)
+
+
+def _family_alternatives(supplier_lines: str, spec_text: str = "") -> str | None:
+    """Several alternatives for one rating on the supplier line ("65 ka/85 ka/100 ka", "silver/tin"), or None.
+
+    Not alternatives: a system voltage written line-to-line/line-to-neutral ("480/277v", "120/240v"), a dual
+    frequency rating ("50/60 hz"), words that aren't values ("tcp/ip", "ul 1066 / ansi c37.16"), or the same
+    pair the spec itself asks for ("cu/al" lugs).
+    """
+    in_spec = spec_text.replace(" ", "")
+    for m in ALT_VALUES.finditer(supplier_lines):
+        group = m.group(0).strip()
+        values = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", group)}
+        units = "".join(re.findall(r"[a-z%]+", group))
+        if len(values) < 2 or "hz" in units or group.replace(" ", "") in in_spec:
+            continue
+        if units.startswith(("v", "kv")) and len(values) == 2:
+            ratio = max(values) / min(values) if min(values) else 0
+            if 1.7 <= ratio <= 1.75 or ratio == 2:
+                continue
+        return group
+    for m in ALT_WORDS.finditer(supplier_lines):
+        words = {w.strip() for w in m.group(0).split("/")}
+        if len(words) >= 2 and words <= ALTERNATIVE_WORDS and m.group(0).replace(" ", "") not in in_spec:
+            return m.group(0)
+    return None
+
+
+def _options_heading(ev: Evidence, docs_by_id: dict[str, Document]) -> str | None:
+    """The options heading the quoted line sits under ("Options" table row, "OPTIONAL ACCESSORIES"), or None.
+
+    Walks up from the quoted line to its section heading. In a table, the heading is a row with only its
+    first cell filled; the top of the table ends the search. In text, it is a line in capitals or a line
+    that is only an options heading.
+    """
+    doc = docs_by_id.get(ev.doc_id)
+    if doc is None or not ev.page or ev.page > len(doc.pages):
+        return None
+    q = _normalize(ev.quote)
+    raw = doc.pages[ev.page - 1].splitlines()
+    lines = [_normalize(line) for line in raw]
+    for i, line in enumerate(lines):
+        if not line or not (q in line or (len(line) >= 12 and line in q)):
+            continue
+        in_table = line.startswith("|")
+        for j in range(i - 1, -1, -1):
+            above = lines[j]
+            if not above:
+                continue
+            if in_table:
+                if not above.startswith("|"):
+                    break  # the top of the table
+                cells = [c.strip() for c in above.strip("|").split("|")]
+                if cells and cells[0] and not any(cells[1:]):
+                    if OPTIONS_HEADING.search(cells[0]):
+                        return raw[j].strip()
+                    break  # another section of the table
+            elif not above.startswith("|"):
+                if OPTIONS_HEADING.search(above):
+                    return raw[j].strip()
+                letters = re.sub(r"[^A-Za-z]", "", raw[j])
+                if len(letters) >= 4 and letters.isupper():
+                    break  # another section heading
+    return None
+
+
+def _standards_not_shown(spec_text: str, supplier_text: str) -> list[str]:
+    """US standards the spec quote requires that the supplier text doesn't name, when the supplier
+    cites an international standard (IEC/EN) instead. Empty when the rule doesn't apply."""
+    if not INTERNATIONAL_STANDARDS.search(supplier_text):
+        return []
+    return [name for name, p in US_STANDARDS.items() if p.search(spec_text) and not p.search(supplier_text)]
+
+
 def _topic_words(topic: str) -> set[str]:
     return {w for w in re.split(r"[^a-z0-9]+", topic.lower()) if w}
 
@@ -190,6 +358,7 @@ class Input(BaseModel):
     enable_self_repair: bool = True  # Auto-retry once if any quote fails verbatim verification
     max_pages_per_doc: int = 16  # For huge 40+ page catalogs, keep the most relevant pages with exact page numbers
     highlight_dir: str | None = None  # If set, renders highlighted PDF proof PNGs + HTML report
+    consistency_runs: int | None = None  # Check this many times (None: CONFIG["consistency_runs"], default 1)
 
 
 class Contradiction(BaseModel):
@@ -231,6 +400,7 @@ class Result(BaseModel):
     visual_proofs: list[VisualProofRef] = Field(default_factory=list)
     repairs_attempted: int = 0
     repairs_succeeded: int = 0
+    verdict_runs: list[str] = Field(default_factory=list)  # one verdict per run when consistency_runs > 1
     summary: str = ""
 
 
@@ -346,6 +516,23 @@ def post_process_findings(
             finding.finding_id = _fresh_id(used_ids)
         seen_ids.add(finding.finding_id)
 
+        # "Not stated" is never a deviation, a compliance or "unclear": it is missing, and the vendor is
+        # asked whether they meet it (not quoted their own disclaimer back as if it were an answer).
+        # Not for a requirement the model never checked: nobody read the supplier documents for it, so
+        # it stays "unclear" for a person, and the vendor isn't asked about something we never read.
+        if finding.status in ("complies", "deviates", "unclear") and not _not_checked(finding):
+            why = _not_stated(finding, docs_by_id, product_doc_ids)
+            if why:
+                was = finding.status
+                finding.status = "missing"
+                # A disclaimer is not evidence about the product: it stays named in the note, not cited.
+                finding.evidence = [ev for ev in finding.evidence
+                                    if not (ev.doc_id in product_doc_ids and ev.verified
+                                            and _is_boilerplate(ev, docs_by_id))]
+                note = f" [Changed from {was} to missing: {why}]"
+                if note not in finding.explanation:
+                    finding.explanation = finding.explanation.rstrip() + note
+
         # Rule 4: a missing value must always be null, never a guess.
         # A missing requirement always needs someone to ask the vendor, so it always goes to a person
         # (otherwise the output could say "no human needed" next to a needs_review verdict).
@@ -404,11 +591,53 @@ def post_process_findings(
                  if (m := pattern.search(supplier_text)) and not pattern.search(spec_text)),
                 None,
             )
-            if hit is not None:
+            # The word "option" may sit on a heading above the quoted line instead: ABB's ratings table
+            # lists "Maintenance Switch/RELT Switch" in rows under an "Options" row.
+            heading = None if hit is not None else next(
+                (h for ev in finding.evidence if ev.verified and ev.doc_id in product_doc_ids
+                 if (h := _options_heading(ev, docs_by_id))), None)
+            if hit is not None or heading is not None:
                 finding.status = "unclear"
                 finding.confidence = min(finding.confidence, 0.6)
                 finding.needs_human = True
-                note = f" [Flagged: supplier wording is conditional ('{hit}') — verify inclusion]"
+                note = (f" [Flagged: supplier wording is conditional ('{hit}') — verify inclusion]" if hit is not None
+                        else f" [Flagged: the supplier lists this under the heading '{heading}': the datasheet covers "
+                             f"a product family and doesn't show that this option is included]")
+                if note not in finding.explanation:
+                    finding.explanation = finding.explanation.rstrip() + note
+
+        # A product-family datasheet: the supplier line gives several alternatives for the requirement
+        # ("65 kA/85 kA/100 kA", "Silver/tin", "2000 A/4000 A") and doesn't show which one is quoted.
+        if finding.status == "complies":
+            spec_text = _normalize(" ".join(
+                ev.quote for ev in finding.evidence if ev.verified and ev.doc_id == spec_doc.doc_id))
+            lines = " ".join(_source_lines(ev, docs_by_id) for ev in finding.evidence
+                             if ev.verified and ev.doc_id in product_doc_ids)
+            options = _family_alternatives(lines, spec_text)
+            if options is not None:
+                finding.status = "unclear"
+                finding.confidence = min(finding.confidence, 0.6)
+                finding.needs_human = True
+                note = (f" [Flagged: the supplier line lists alternatives ('{options}'): the datasheet covers a "
+                        f"product family and doesn't show which option is quoted]")
+                if note not in finding.explanation:
+                    finding.explanation = finding.explanation.rstrip() + note
+
+        # Standards aren't interchangeable: if the spec requires UL/ANSI/NEMA/IEEE and the supplier only
+        # cites IEC/EN for it, the product may not be listed to the US standard. A person decides.
+        if finding.status == "complies":
+            spec_text = _normalize(" ".join(
+                ev.quote for ev in finding.evidence if ev.verified and ev.doc_id == spec_doc.doc_id))
+            supplier_text = _normalize(" ".join(
+                [finding.found or ""] + [_source_lines(ev, docs_by_id) for ev in finding.evidence
+                                         if ev.verified and ev.doc_id in product_doc_ids]))
+            lacking = _standards_not_shown(spec_text, supplier_text)
+            if lacking:
+                finding.status = "unclear"
+                finding.confidence = min(finding.confidence, 0.6)
+                finding.needs_human = True
+                note = (f" [Flagged: the spec requires {'/'.join(lacking)}, the supplier cites an international "
+                        f"standard (IEC/EN) instead; they are not interchangeable]")
                 if note not in finding.explanation:
                     finding.explanation = finding.explanation.rstrip() + note
 
@@ -598,7 +827,8 @@ def build_gaps(
     gaps: list[Gap] = []
     covered_topics: set[str] = set()
     for finding in findings:
-        if finding.status not in ("missing", "unclear"):
+        # A requirement nobody checked against the supplier documents is for a person, not a vendor question.
+        if finding.status not in ("missing", "unclear") or _not_checked(finding):
             continue
         covered_topics.add(finding.topic.strip().lower())
         spec_evidence = [ev for ev in finding.evidence if ev.doc_id == spec_doc_id]
@@ -813,8 +1043,9 @@ def _ensure_all_requirements_covered(
                 expected=req.expected,
                 found=None,
                 explanation=(
-                    "Requirement was extracted from the spec in Pass 1 but not evaluated in Pass 2; "
-                    "flagged for manual verification."
+                    f"{NOT_CHECKED} The requirement was extracted from the spec in Pass 1, but the model did not "
+                    "check it against the supplier documents. A person must check the datasheet before anyone "
+                    "asks the vendor about it."
                 ),
                 confidence=0.3,
                 needs_human=True,
@@ -900,7 +1131,38 @@ def _run_two_pass(
     pass2.parsed.findings = _ensure_all_requirements_covered(
         pass1.parsed.requirements, pass2.parsed.findings, spec_doc
     )
+    pass2.parsed.findings += _unextracted_spec_pages(pass1.parsed.requirements, pass2.parsed.findings, spec_doc)
     return combine_llm_results(results, pass2.parsed)
+
+
+def _unextracted_spec_pages(
+    requirements: list[SpecRequirement],
+    findings: list[Finding],
+    spec_doc: Document,
+) -> list[Finding]:
+    """An "unclear" finding for each spec page that states a requirement ("shall", "required", "minimum")
+    but that Pass 1 extracted nothing from, so a long spec can't pass with whole pages unchecked."""
+    covered: set[int] = set()
+    for req in requirements:
+        pages = [n for n, text in enumerate(spec_doc.pages, 1) if quote_found(req.spec_quote, text)]
+        covered.update(pages or [req.spec_page])
+    used = {f.finding_id for f in findings}
+    out = []
+    for number, text in enumerate(spec_doc.pages, 1):
+        line = next((ln.strip() for ln in text.splitlines() if REQUIREMENT_WORDS.search(ln)), None)
+        if number in covered or line is None:
+            continue
+        out.append(Finding(
+            finding_id=_fresh_id(used),
+            topic=f"spec_page_{number}_requirements",
+            status="unclear",
+            explanation=(f"{NOT_CHECKED} Spec page {number} states requirements, but none were extracted from it "
+                         f"in Pass 1, so they were not checked. A person must review page {number}."),
+            confidence=0.3,
+            needs_human=True,
+            evidence=[Evidence(doc_id=spec_doc.doc_id, file=spec_doc.path.name, page=number, quote=line)],
+        ))
+    return out
 
 
 def _run_single_pass(
@@ -922,6 +1184,49 @@ def _run_single_pass(
 
 
 def run(inp: Input) -> AgentOutput[Result]:
+    """Check once, or several times (consistency_runs) to see whether the verdict holds.
+
+    Only the verdict is compared, not wording or topic names (those differ between runs). If the
+    verdict changes, it becomes needs_review: an answer that flips was never confirmed. The output is
+    the first run's; the extra runs don't write visual proofs (they would overwrite the first run's
+    report), and one that fails (quota, bad model reply) is reported for a person, not raised.
+    """
+    started = time.perf_counter()
+    runs = max(1, inp.consistency_runs if inp.consistency_runs is not None else CONFIG["consistency_runs"])
+    output = _run_once(inp)
+    if runs == 1:
+        return output
+    extra_inp = inp.model_copy(update={"highlight_dir": None})
+    verdicts: list[str] = [output.result.verdict]
+    errors: list[str] = []
+    for number in range(2, runs + 1):
+        try:
+            other = _run_once(extra_inp)
+        except Exception as exc:  # keep the first run's answer; a person knows it wasn't re-checked
+            verdicts.append("error")
+            errors.append(f"run {number}: {type(exc).__name__}: {str(exc)[:160]}")
+            continue
+        verdicts.append(other.result.verdict)
+        output.cost_usd += other.cost_usd
+    output.result.verdict_runs = verdicts
+    output.cost_usd = round(output.cost_usd, 6)
+    output.time_seconds = round(time.perf_counter() - started, 2)
+    reasons = []
+    if len({v for v in verdicts if v != "error"}) > 1:
+        reasons.append(f"Verdict changed across {runs} runs ({', '.join(verdicts)}), so it is not confirmed.")
+        output.result.verdict = "needs_review"
+    if errors:
+        reasons.append(f"{len(errors)} of {runs} consistency runs failed, so the verdict was not re-checked "
+                       f"({'; '.join(errors)}).")
+    if reasons:
+        reason = " ".join(reasons)
+        output.result.summary = f"{reason} First run: {output.result.summary}"
+        output.needs_human = True
+        output.human_reason = "; ".join(r for r in (reason, output.human_reason) if r)
+    return output
+
+
+def _run_once(inp: Input) -> AgentOutput[Result]:
     started = time.perf_counter()
     spec_doc, product_docs = _load_unique_docs(inp.spec_path, inp.product_paths)
 
@@ -953,6 +1258,11 @@ def run(inp: Input) -> AgentOutput[Result]:
                     f.explanation = f.explanation.rstrip() + note
 
     counts, verdict, summary = compute_verdict(findings, contradictions)
+    if verdict == "passes" and not inp.two_pass:
+        # Single pass has no list of the spec's requirements, so nothing shows that every one was checked.
+        verdict = "needs_review"
+        summary = ("Single-pass mode can't confirm that every spec requirement was checked, so the pass is not "
+                   f"confirmed: a person must check coverage (or run with two_pass=True). {summary}")
     gaps = build_gaps(findings, inp.vendor_id, spec_doc.doc_id, contradictions)
 
     visual_proofs: list[VisualProofRef] = []

@@ -1,11 +1,14 @@
+from datetime import date
+
 from agents.delivery_risk.agent import Input, run
 
+RUN_DAY = date(2026, 12, 5)  # "today" for these tests: open orders are judged against it
 SCHED = "data/schedule/schedule.csv"
 ORDERS = "data/schedule/orders.csv"
 
 
 def _risks():
-    out = run(Input(schedule_path=SCHED, orders_path=ORDERS))
+    out = run(Input(schedule_path=SCHED, orders_path=ORDERS, today=RUN_DAY))
     return out, {i.item_id: i for i in out.result.items}
 
 
@@ -34,7 +37,7 @@ def _run_text(tmp_path, sched, orders, buffer_days=0, today=None):
     s, o = tmp_path / "s.csv", tmp_path / "o.csv"
     s.write_bytes(sched.encode("utf-8"))
     o.write_bytes(orders.encode("utf-8"))
-    out = run(Input(schedule_path=str(s), orders_path=str(o), buffer_days=buffer_days, today=today))
+    out = run(Input(schedule_path=str(s), orders_path=str(o), buffer_days=buffer_days, today=today or RUN_DAY))
     return out, [i for i in out.result.items]
 
 
@@ -137,7 +140,7 @@ def test_excel_encodings(tmp_path):
         s, o = tmp_path / f"s_{enc}.csv", tmp_path / f"o_{enc}.csv"
         s.write_bytes((S + "A,2027-03-01\n").encode(enc))
         o.write_bytes((HDR + "P1,A,Müller GmbH,2026-12-01,10,12\n").encode(enc))
-        out = run(Input(schedule_path=str(s), orders_path=str(o), buffer_days=0))
+        out = run(Input(schedule_path=str(s), orders_path=str(o), buffer_days=0, today=RUN_DAY))
         assert out.result.items[0].vendor_id == "Müller GmbH" and out.result.items[0].risk == "low"
 
 
@@ -176,9 +179,12 @@ def test_overdue_when_received_column_exists_but_item_not_received(tmp_path):
     assert items[0].risk == "high" and items[0].action.startswith("Overdue")
 
 
-def test_no_received_column_means_no_overdue_guessing(tmp_path):
+def test_no_received_column_asks_a_person_to_confirm_receipt_of_a_passed_window(tmp_path):
+    # Expected by 2026-08-24, today 2026-12-05. Without a received_date column we can't know it arrived,
+    # so it isn't "low: Monitor": a person confirms receipt (and chases the vendor if it didn't come).
     out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-06-01,10,12\n", today=TODAY)
-    assert items[0].risk == "low"  # we cannot know it was not delivered, so we do not invent a problem
+    assert items[0].risk == "high" and items[0].action.startswith("Expected by 2026-08-24: confirm it was received")
+    assert out.findings[0].needs_human and "no received_date column" in out.findings[0].explanation
 
 
 def test_cancelled_po_is_ignored_and_item_shows_as_unordered(tmp_path):
@@ -224,7 +230,7 @@ NEED = "item_id,need_by_date\nSWGR,2027-07-10\n"
 ORDER = date(2026, 12, 5)  # +28 weeks = 2027-06-19, +30 = 2027-07-03, +32 = 2027-07-17
 
 
-def _bids(tmp_path, specs, need=NEED, **kw):
+def _bids(tmp_path, specs, need=NEED, order_date=ORDER, today=ORDER, **kw):
     """specs: (vendor, min, max, price, verdict, quote or None to write the lead time line as the quote)."""
     s = tmp_path / "s.csv"
     s.write_text(need)
@@ -235,7 +241,7 @@ def _bids(tmp_path, specs, need=NEED, **kw):
         path.write_text(f"Bid from {vendor}\nPrice ${price}\n{line}\n")
         bids.append(Bid(vendor_id=vendor, path=str(path), lead_time_weeks_min=low, lead_time_weeks_max=high,
                         lead_time_quote=line, leveled_price=price, spec_verdict=verdict))
-    out = run(Input(schedule_path=str(s), item_id="SWGR", bids=bids, order_date=ORDER, today=ORDER, **kw))
+    out = run(Input(schedule_path=str(s), item_id="SWGR", bids=bids, order_date=order_date, today=today, **kw))
     return out, {b.vendor_id: b for b in out.result.bids}, next((f for f in out.findings if f.topic == "delivery_choice"), None)
 
 
@@ -255,6 +261,7 @@ def test_leader_on_time_complies(tmp_path):
 def test_a_bid_that_fails_spec_is_never_the_faster_alternative(tmp_path):
     out, by, choice = _bids(tmp_path, [("V-A", 20, 22, 150000, "fails", None), ("V-C", 30, 32, 200000, "needs_review", None)])
     assert out.result.leader_vendor_id == "V-C"  # the cheapest that doesn't fail spec
+    assert {v: b.spec_verdict for v, b in by.items()} == {"V-A": "fails", "V-C": "needs_review"}
     assert by["V-A"].risk == "low" and out.result.faster_alternatives == []
     assert "no bid that doesn't fail spec" not in choice.explanation  # only one contender: no list of late bids
     assert choice.status == "deviates"
@@ -322,3 +329,133 @@ def test_tight_but_not_late_asks_to_confirm_not_expedite(tmp_path):
     out, by, choice = _bids(tmp_path, [("V-C", 28, 30, 200000, "passes", None), ("V-B", 30, 32, 210000, "passes", None)])
     assert by["V-C"].risk == "medium" and by["V-C"].days_late == -7
     assert "Confirm delivery dates" in choice.explanation and "Expedite" not in choice.explanation
+
+
+# ---- review fixes: each regression case next to a clean case that must stay unflagged ----
+def _finding(out, topic):
+    return next(f for f in out.findings if f.topic == topic)
+
+
+def test_need_by_already_passed_is_high_and_goes_to_a_person(tmp_path):
+    # Need-by 2026-11-01 passed a month ago; arrival window 2026-10-19..2026-12-28 is still open.
+    out, items = _run_text(tmp_path, S + "A,2026-11-01\n", HDR + "P1,A,V,2026-06-01,20,30\n")
+    assert items[0].risk == "high" and "2026-11-01 has passed" in items[0].action
+    assert out.findings[0].needs_human and out.needs_human
+    out, items = _run_text(tmp_path, S + "A,2026-11-01\n", HDR_R + "P1,A,V,2026-06-01,20,30,,\n")
+    assert items[0].risk == "high" and "not received" in items[0].action
+    # Clean: an open order whose window and need-by are both still ahead is not flagged.
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-12-01,10,12\n")
+    assert items[0].risk == "low" and not out.findings[0].needs_human
+
+
+def test_each_missing_piece_gets_its_own_action(tmp_path):
+    sched = S + "A,2027-03-01\nB,\nC,\n"
+    orders = HDR_R + ("P1,B,V,2026-12-01,20,24,,\nP2,ZZ,V,2026-12-01,5,6,,\n"
+                      "P3,C,V,2026-01-01,20,24,2026-06-01,received\nP4,A,V,2026-12-01,,,,\n")
+    out, items = _run_text(tmp_path, sched, orders)
+    by = {i.po_id: i for i in items}
+    assert by["P1"].action == "Add the need-by date to the schedule, then run again"
+    assert by["P2"].action.startswith("Add this item and its need-by date to the schedule")
+    assert by["P3"].action.startswith("Received 2026-06-01: add the need-by date")
+    assert by["P3"].received_date == by["P3"].arrival_earliest == by["P3"].arrival_latest == date(2026, 6, 1)
+    assert all("lead time" not in by[p].action for p in ("P1", "P2", "P3"))
+    assert by["P4"].action == "Ask the vendor for a lead time"  # clean: a blank lead time is still the vendor's to give
+
+
+def test_tbd_lead_time_asks_the_vendor_rather_than_fixing_the_data(tmp_path):
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-12-01,TBD,TBD\n")
+    assert items[0].risk == "unknown" and items[0].action == "Ask the vendor for a lead time"
+    assert out.findings[0].status == "missing" and 'given as "TBD"' in out.findings[0].explanation
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-12-01,12x,14x\n")
+    assert items[0].action.startswith("Fix the input data")  # clean: a typo is still a data problem
+
+
+def test_closed_or_complete_po_asks_for_the_received_date_not_a_chase(tmp_path):
+    orders = HDR_R + ("P1,A,V,2026-01-05,12,16,,Closed\nP2,A,V,2026-01-05,12,16,,Complete\n"
+                      "P3,A,V,2026-01-05,12,16,,Cancelled - duplicate\nP4,A,V,2026-01-05,12,16,,Open\n")
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", orders)
+    by = {i.po_id: i for i in items}
+    assert "P3" not in by  # cancelled, whatever follows the word
+    for po in ("P1", "P2"):
+        assert by[po].risk == "unknown" and "received date" in by[po].action and "Chase" not in by[po].action
+    assert by["P4"].risk == "high" and by["P4"].action.startswith("Overdue")  # clean: an open PO is still chased
+
+
+def test_blank_po_numbers_go_to_a_person_and_are_not_called_duplicates(tmp_path):
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + ",A,V1,2026-12-01,10,12\n,A,V2,2026-12-01,10,12\n")
+    assert not any(f.topic.startswith("duplicate_po") for f in out.findings)
+    assert all(f.needs_human and "PO number is blank" in f.explanation for f in out.findings)
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V1,2026-12-01,10,12\n")
+    assert not out.findings[0].needs_human  # clean: a normal row isn't flagged
+
+
+def test_line_break_inside_a_cell_cites_the_line_with_the_po(tmp_path):
+    orders = HDR.strip() + ',notes\nP1,A,V,2026-12-01,10,12,"ship\nsplit"\nP2,A,V,2026-12-01,10,12,x\n'
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", orders)
+    cited = {f.evidence[0].quote.split(",")[0]: (f.evidence[0].page, f.evidence[0].verified) for f in out.findings}
+    assert cited == {"P1": (2, True), "P2": (4, True)}
+
+
+def test_tight_buffer_boundary_is_within_the_buffer(tmp_path):
+    # Latest arrival 2027-02-15 is exactly 14 days before the 2027-03-01 need-by date: within 14 days.
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-11-30,10,11\n", buffer_days=14)
+    assert items[0].risk == "medium"
+    out, items = _run_text(tmp_path, S + "A,2027-03-01\n", HDR + "P1,A,V,2026-11-29,10,11\n", buffer_days=14)
+    assert items[0].risk == "low"  # clean: 15 days before is outside the buffer
+
+
+def test_approval_lead_time_with_no_room_is_medium_and_needs_a_person(tmp_path):
+    # 28 weeks from approval lands exactly on the need-by date: any approval time makes it late.
+    out, by, choice = _bids(tmp_path, [("V-B", 26, 28, 210000, "passes", None)],
+                            need="item_id,need_by_date\nSWGR,2027-06-19\n", buffer_days=0)
+    f = _finding(out, "V-B/delivery")
+    assert by["V-B"].risk == "medium" and by["V-B"].approval_weeks_room == 0 and f.needs_human
+    assert "no room for approval" in f.explanation and choice.status == "deviates" and choice.needs_human
+    # 2 weeks of room with the default 14-day buffer is "within 14 days": medium, for a person.
+    out, by, choice = _bids(tmp_path, [("V-B", 30, 32, 210000, "passes", None)], need="item_id,need_by_date\nSWGR,2027-07-31\n")
+    assert by["V-B"].risk == "medium" and _finding(out, "V-B/delivery").needs_human and choice.needs_human
+    # Clean: 3 weeks of room is outside the buffer, so it stays low and nobody is bothered.
+    out, by, choice = _bids(tmp_path, [("V-B", 26, 28, 210000, "passes", None)])
+    assert by["V-B"].risk == "low" and not _finding(out, "V-B/delivery").needs_human and not choice.needs_human
+
+
+def test_lead_time_numbers_without_a_bid_quote_go_to_a_person(tmp_path):
+    s = tmp_path / "s.csv"
+    s.write_text(NEED)
+    (tmp_path / "b.txt").write_text("Bid\nLead time: 30 to 32 weeks.\n")
+    bid = dict(vendor_id="V-B", path=str(tmp_path / "b.txt"), lead_time_weeks_min=12, lead_time_weeks_max=14, leveled_price=1.0)
+    out = run(Input(schedule_path=str(s), item_id="SWGR", bids=[Bid(**bid)], order_date=ORDER, today=ORDER))
+    f, choice = _finding(out, "V-B/delivery"), _finding(out, "delivery_choice")
+    assert f.status == "unclear" and f.confidence <= 0.5 and f.needs_human and "quotes" not in f.explanation
+    assert out.result.bids[0].lead_time_checked is False
+    assert choice.status == "unclear" and choice.confidence <= 0.5 and choice.needs_human
+    # Clean: the same numbers with the bid's own words, which contain them, are trusted.
+    (tmp_path / "b.txt").write_text("Bid\nLead time: 12 to 14 weeks.\n")
+    out = run(Input(schedule_path=str(s), item_id="SWGR", bids=[Bid(**bid, lead_time_quote="Lead time: 12 to 14 weeks.")],
+                    order_date=ORDER, today=ORDER))
+    assert _finding(out, "V-B/delivery").status == "complies" and _finding(out, "delivery_choice").confidence == 0.9
+    assert out.result.bids[0].lead_time_checked is True
+
+
+def test_leader_numbers_not_matching_the_quote_make_the_comparison_unclear(tmp_path):
+    late = "item_id,need_by_date\nSWGR,2027-03-01\n"
+    out, by, choice = _bids(tmp_path, [("V-B", 40, 42, 1.0, "passes", "Lead time: 30 to 32 weeks after approved drawings.")],
+                            need=late)
+    assert choice.status == "unclear" and choice.confidence <= 0.5 and choice.needs_human
+    assert "could not be checked" in choice.explanation and by["V-B"].lead_time_checked is False
+    out, by, choice = _bids(tmp_path, [("V-B", 30, 32, 1.0, "passes", None)], need=late)
+    assert choice.status == "deviates" and choice.confidence == 0.9  # clean: matching numbers keep their confidence
+
+
+def test_order_date_before_today_goes_to_a_person(tmp_path):
+    out, by, choice = _bids(tmp_path, [("V-C", 26, 28, 200000, "passes", None)], order_date=date(2026, 6, 1))
+    f = _finding(out, "V-C/delivery")
+    assert f.needs_human and "is before today" in f.explanation and choice.needs_human
+    out, by, choice = _bids(tmp_path, [("V-C", 26, 28, 200000, "passes", None)])
+    assert "before today" not in _finding(out, "V-C/delivery").explanation and not choice.needs_human  # clean
+
+
+def test_recommended_vendor_missing_from_the_bids_is_reported(tmp_path):
+    out, by, choice = _bids(tmp_path, [("V-C", 26, 28, 200000, "passes", None)], recommended_vendor_id="V-Z")
+    assert choice is not None and choice.status == "unclear" and choice.needs_human
+    assert "V-Z is not among the bids checked" in choice.explanation
