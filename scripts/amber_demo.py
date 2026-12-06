@@ -14,6 +14,7 @@ Then open:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -40,8 +41,19 @@ def _extract_json(call_result: Any) -> dict[str, Any]:
     return json.loads(text)
 
 
+def _server_params() -> StdioServerParameters:
+    # Explicitly forward os.environ so cloud env vars (GROQ_API_KEY, GEMINI_API_KEY, KAYA_MODEL)
+    # reach the stdio MCP server subprocess on Render/Railway/etc.
+    return StdioServerParameters(
+        command=PYTHON,
+        args=[MCP_SCRIPT],
+        cwd=str(ROOT),
+        env=dict(os.environ),
+    )
+
+
 async def _mcp_list_tools() -> list[dict[str, Any]]:
-    params = StdioServerParameters(command=PYTHON, args=[MCP_SCRIPT], cwd=str(ROOT))
+    params = _server_params()
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -56,7 +68,7 @@ async def _mcp_list_tools() -> list[dict[str, Any]]:
 
 
 async def _mcp_call(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    params = StdioServerParameters(command=PYTHON, args=[MCP_SCRIPT], cwd=str(ROOT))
+    params = _server_params()
     t0 = time.perf_counter()
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
@@ -221,7 +233,7 @@ async def api_call(request: Request) -> JSONResponse:
 
 async def api_run_demo(request: Request) -> JSONResponse:
     """Run a fast 4-tool live MCP orchestration workflow (zero-LLM, <1s) for demos."""
-    params = StdioServerParameters(command=PYTHON, args=[MCP_SCRIPT], cwd=str(ROOT))
+    params = _server_params()
     steps: list[dict[str, Any]] = []
     t_total = time.perf_counter()
 
