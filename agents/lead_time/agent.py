@@ -62,10 +62,6 @@ CONFIG = {
     "size_factor": 4.0,
     # A vendor counts as late on a past order when it arrived more than this many days after its quoted max.
     "late_grace_days": 7,
-    # P90 widening multiplier when evidence is thin (no quote, single source, stale, or disagreeing sources).
-    "thin_evidence_p90_widen": 1.20,
-    # Extra drawing-approval buffer multiplier on P90 when the clock starts at drawing approval.
-    "approval_clock_p90_widen": 1.15,
 }
 
 # Equipment families, matched on the item id and description. Only the taxonomy lives here; every
@@ -164,9 +160,10 @@ class Prediction(BaseModel):
     basis: Basis
     weeks_low: float | None  # the planning range
     weeks_high: float | None
-    p10_weeks: float | None = None  # optimistic (10th percentile)
-    p50_weeks: float | None = None  # median (50th percentile)
-    p90_weeks: float | None = None  # conservative (90th percentile; widened when evidence is thin)
+    p10_weeks: float | None = None  # 10th / 50th / 90th percentile of the distribution in percentile_method
+    p50_weeks: float | None = None
+    p90_weeks: float | None = None
+    percentile_method: str | None = None  # how P10/P50/P90 were worked out, in words
     evidence_thin: bool = False
     stage_breakdown: list[StageDriver] = Field(default_factory=list)
     order_date: date | None
@@ -252,7 +249,12 @@ def _load_market(path: str) -> tuple[list[_MarketRow], list[str]]:
                 raise ValueError(f"market table line {line}: weeks_low and weeks_high are both blank")
             if low is not None and high is not None and low > high:
                 raise ValueError(f"market table line {line}: weeks_low is more than weeks_high")
-            text = lines[line - 1] if line - 1 < len(lines) else ""
+            if not re.match(r"https?://\S+$", raw["url"].strip()):
+                raise ValueError(f"market table line {line}: url must be a public http(s) link, so every figure "
+                                 "can be traced to where it was published")
+            # The row's cells joined with " | ", so a CSV comma next to a number ("...p=14021,48-60 weeks")
+            # isn't read as the quote being cut out of a longer number.
+            text = " | ".join((v or "").strip() for v in raw.values() if isinstance(v, str))
             if not quote_found(raw["quote"], text):
                 notes.append(f"market row {raw['row_id']} skipped: its quote is not on its own line")
                 continue
@@ -387,6 +389,7 @@ class _Market:
     disagree: bool
     categories: list[str]
     size_note: str | None
+    group_ranges: list[tuple[float | None, float | None]]  # each source's (low, high), for the percentiles
 
 
 def _market(category: str, rows: list[_MarketRow], as_of: date, item_rating: dict[str, float]) -> _Market | None:
@@ -423,9 +426,14 @@ def _market(category: str, rows: list[_MarketRow], as_of: date, item_rating: dic
     if typ_low is not None and typ_high is not None and typ_low > typ_high:
         typ_low, typ_high = typ_high, typ_low
     disagree = len(highs) >= 2 and max(highs) > CONFIG["disagree_ratio"] * min(highs)
+    ranges = []
+    for g in by_group.values():
+        g_lows = [x.low for x in g if x.low is not None]
+        g_highs = [x.high for x in g if x.high is not None]
+        ranges.append((min(g_lows) if g_lows else None, max(g_highs) if g_highs else None))
     return _Market((typ_low, typ_high), (min(lows) if lows else None, max(highs) if highs else None),
                    sorted(chosen, key=lambda r: (r.published, r.row_id), reverse=True), len(by_group),
-                   stale, disagree, cats, size_note)
+                   stale, disagree, cats, size_note, ranges)
 
 
 # ---------- one prediction ----------
@@ -468,7 +476,7 @@ def _history(orders: list[_Order], vendor_id: str | None, category: str | None, 
             overruns.append(weeks / o.high)
             late += (o.received - o.order_date).days > o.high * 7 + CONFIG["late_grace_days"]
     return History(vendor_id=vendor_id, orders=len(past), late=late, weeks_min=round(min(actual), 1),
-                   weeks_max=round(max(actual), 1), worst_overrun=round(max(overruns), 2) if overruns else None,
+                   weeks_max=round(max(actual), 1), worst_overrun=round(max(overruns), 3) if overruns else None,
                    po_ids=[o.po_id for o in past])
 
 
@@ -517,25 +525,31 @@ def _load_stages(path: str) -> dict[str, list[_StageRow]]:
     return dict(out)
 
 
-def _compute_percentiles(
-    low: float | None,
-    high: float | None,
-    evidence_thin: bool,
-    counts_from_approval: bool | None,
-) -> tuple[float | None, float | None, float | None]:
-    """Compute honest P10 / P50 / P90 range, widening P90 when evidence is thin."""
-    if high is None:
-        return None, None, None
-    base_low = low if low is not None else round(high * 0.8, 1)
-    p10 = round(base_low, 1)
-    p50 = round((base_low + high) / 2.0, 1)
-    p90 = high
-    if evidence_thin:
-        p90 = round(p90 * CONFIG["thin_evidence_p90_widen"], 1)
-    if counts_from_approval:
-        p90 = round(p90 * CONFIG["approval_clock_p90_widen"], 1)
-    p90 = round(max(p90, high), 1)
-    return p10, p50, p90
+def _percentiles(ranges: list[tuple[float | None, float | None]]) -> tuple[float, float, float] | None:
+    """P10, P50, P90 of an equal mix of ranges, each read as evenly spread between its ends.
+
+    A range with one end only ("up to 52 weeks") counts as that one value. Each source gets the same
+    weight, so a source quoted on many pages doesn't count more than once.
+    """
+    parts = [(lo if lo is not None else hi, hi if hi is not None else lo) for lo, hi in ranges
+             if lo is not None or hi is not None]
+    if not parts:
+        return None
+
+    def share_below(x: float) -> float:
+        total = 0.0
+        for lo, hi in parts:
+            total += (1.0 if x >= hi else 0.0) if hi == lo else min(max((x - lo) / (hi - lo), 0.0), 1.0)
+        return total / len(parts)
+
+    out = []
+    for q in (0.1, 0.5, 0.9):
+        a, b = min(p[0] for p in parts), max(p[1] for p in parts)
+        for _ in range(60):  # bisection: the smallest x with share_below(x) >= q
+            mid = (a + b) / 2
+            a, b = (a, mid) if share_below(mid) >= q else (mid, b)
+        out.append(round(b, 1))
+    return out[0], out[1], out[2]
 
 
 def _build_stage_breakdown(
@@ -693,13 +707,24 @@ def _predict(item_id: str, description: str | None, given_category: str | None, 
         basis in ("market", "own_history", "none")
         or (market is not None and (market.groups < 2 or market.stale or market.disagree))
     )
-    p10, p50, p90 = _compute_percentiles(low, high, evidence_thin, counts_from_approval)
+    p10 = p50 = p90 = None
+    method = None
+    if basis in ("market", "market_and_own_history") and market:
+        ranges = list(market.group_ranges)
+        if basis == "market_and_own_history" and cat_hist:
+            ranges.append((cat_hist.weeks_min, cat_hist.weeks_max))
+        pct = _percentiles(ranges)
+        method = (f"Equal mix of the {len(ranges)} source range(s)"
+                  f"{' and our order history' if basis == 'market_and_own_history' else ''}, each read as evenly "
+                  "spread between its ends; a figure with one end only counts as that value.")
+    elif low is not None and high is not None:
+        pct = _percentiles([(low, high)])
+        method = "The planning range read as evenly spread between its ends (as the schedule simulator does)."
+    else:
+        pct = None
+    if pct:
+        p10, p50, p90 = pct
     stage_breakdown = _build_stage_breakdown(category, p10, p90, stages_by_cat or {})
-    if evidence_thin and p90 is not None and high is not None and p90 > high:
-        drivers.append(
-            f"Thin or uncertain evidence: P10-P90 range widened to {_w(p10)}-{_w(p90)} weeks (P50 {_w(p50)}w) "
-            "and escalated for human review."
-        )
 
     order_date = (quote.order_date if quote and quote.order_date else None) or inp.order_date or as_of
     arrival = (None, None)
@@ -710,7 +735,7 @@ def _predict(item_id: str, description: str | None, given_category: str | None, 
 
     prediction = Prediction(
         item_id=item_id, vendor_id=vendor, category=category, category_basis=cat_basis, basis=basis,
-        weeks_low=low, weeks_high=high, p10_weeks=p10, p50_weeks=p50, p90_weeks=p90,
+        weeks_low=low, weeks_high=high, p10_weeks=p10, p50_weeks=p50, p90_weeks=p90, percentile_method=method,
         evidence_thin=evidence_thin, stage_breakdown=stage_breakdown,
         order_date=order_date if high is not None else None,
         arrival_earliest=arrival[0], arrival_latest=arrival[1], counts_from_approval=counts_from_approval,

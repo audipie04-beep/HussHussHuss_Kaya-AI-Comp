@@ -265,11 +265,12 @@ def predict_lead_time(
     order_date: str | None = None,
     project_id: str = "alpha",
 ) -> dict[str, Any]:
-    """Expert 6 — Predict realistic P10-P50-P90 lead-time ranges and stage drivers.
+    """Expert 6 — Predict a realistic lead-time range (P10/P50/P90) and explain what drives it.
 
-    Reads cited runtime CSVs (`data/lead_times/market.csv`, `stages.csv`), checks vendor
-    quotes against market ranges and past overrun history, decomposes into drawing approval,
-    fabrication, factory test, and transit, and widens P90 + escalates when evidence is thin.
+    Evidence, best first: the vendor's quote (checked against its document), our received orders
+    (vendor overrun history), and published market figures in `data/lead_times/market.csv`, each
+    with its public link, date and exact sentence. Quotes shorter than the market are flagged; a
+    range from market figures alone is an estimate and always goes to a person.
     """
     from agents.lead_time.agent import Input, run
 
@@ -342,7 +343,7 @@ def run_procurement_chain(
       1. Spec Compliance on every vendor datasheet
       2. Bid Leveler cross-checked with Expert 1 verdicts & gaps
       3. Delivery Risk on the leveled bids vs project schedule
-      4. Lead-Time Prediction (P10-P90 + stage drivers) on the bids
+      4. Lead-Time Prediction (P10-P90 and drivers) on the bids
       5. Product Discovery (if any bid failed spec or all bids are late)
       6. Clarification Drafter on all open gaps (always requires human approval)
       7. Schedule Impact simulation (if `activities_path` is provided)
@@ -442,7 +443,7 @@ def run_procurement_chain(
     )
     _record("delivery_risk", delivery_out)
 
-    # 4. Lead-time prediction on the bids (P10-P90 + stage drivers).
+    # 4. Lead-time prediction on the bids (P10-P90 and drivers).
     lead_time_out = predict_lead_time(
         bid_leveler_outputs=[bid_out],
         as_of=today_str,

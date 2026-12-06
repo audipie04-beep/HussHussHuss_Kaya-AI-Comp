@@ -71,7 +71,8 @@ class MCPServerTests(unittest.TestCase):
         pred = data["result"]["predictions"][0]
         self.assertEqual(pred["vendor_id"], "ABB")
         self.assertEqual(pred["basis"], "market")
-        self.assertEqual(len(pred["stage_breakdown"]), 4)
+        self.assertTrue(pred["percentile_method"])
+        self.assertTrue(all(s["url"].startswith("https://") for s in pred["sources"]))
 
     def test_check_delivery_risk_tool_live_via_mcp(self) -> None:
         res = asyncio.run(

@@ -13,6 +13,8 @@ Procurement expert agents that Kaya's agent Amber can call. Each agent reads pro
 | Delivery Risk Checker | Aditi | `agents/delivery_risk/` | No (date math for now) |
 | Product Discovery: finds alternative products in the local datasheet catalog | Kasak | `agents/product_discovery/` | No, but it runs the spec compliance agent on each candidate |
 | Clarification Drafter: vendor questions from the other agents' gaps | Kasak | `agents/clarification_drafter/` | No |
+| Lead Time Predictor: realistic lead-time range (P10/P50/P90) and what drives it | Aditya, Kasak | `agents/lead_time/` | No |
+| Schedule Impact Simulator: what late deliveries do to the milestones (critical path + Monte Carlo) | Aditya | `agents/schedule_impact/` | No |
 
 Work only in your own folder. Changes to `shared/` affect everyone, so tell the team first.
 
@@ -103,6 +105,22 @@ The delivery risk agent can also check bids for an item that isn't ordered yet, 
 
 `lead_time_weeks_min`, `lead_time_weeks_max`, `leveled_price` and `spec_verdict` are in the bid leveler's `result.bids`; `lead_time_quote` is the quote of its `<vendor>/lead_time` finding; `path` is the bid file given to the leveler. For each bid the agent says when it would arrive if ordered on `order_date` (default today) and checks the quote is in the bid. Then it checks the bid the leveler ranks first (`recommended_vendor_id`, or else the cheapest bid that doesn't fail spec): if that bid may be late while another one would arrive in time, a person decides between schedule and price. When a bid counts its lead time from drawing approval, the agent can't know how long approval will take, so it says how many weeks of approval the schedule has room for.
 
+## Call the agents from Amber (MCP server)
+
+```bash
+python mcp_server.py                              # stdio, for Amber / Claude Desktop / MCP Inspector
+python mcp_server.py --transport streamable-http  # HTTP
+```
+
+Tools: `check_spec_compliance`, `level_bids`, `check_delivery_risk`, `discover_alternatives`, `draft_clarifications`, `predict_lead_time`, `simulate_schedule_impact`, and `run_procurement_chain` (all of them in order, each output feeding the next). Every tool returns the shared JSON format.
+
+## Lead time predictor and schedule simulator accuracy
+
+- Lead time predictor, `python -m agents.lead_time.eval`: on 19 published figures held out from its market table, 11 (58%) fall inside its P10-P90 and 14 (74%) overlap it; honest ranges would hold about 80%. Published sources disagree widely, so a market-only range always goes to a person. How the table was built and checked: `data/lead_times/README.md`.
+- Schedule impact simulator, `python -m agents.schedule_impact.eval`: 35/35 checks on two schedules whose answers were worked out by hand by someone who hadn't read the agent's code (`data/schedule/holdout_case_*`).
+
+Both use no AI model: cost $0, under a second per run (the simulator takes about 1.5 s at 5,000 runs).
+
 ## Bid leveler accuracy
 
 Scored with `python -m agents.bid_leveler.eval data/bids/case_0*` against hand-written answer keys (fields, scope items, model numbers, prices bids give for excluded items, risky terms, revision changes, recommendation, handoff to a person, and whether each quote is really in the bid).
@@ -160,6 +178,9 @@ Only public documents or files we write ourselves; no confidential client data. 
 
 - `data/bids/case_01/` to `case_04/`: written by us (synthetic bids from fictional companies, each with an answer key in `expected.json` that lists its traps).
 - `data/bids/case_05/`: written by us. Synthetic bids for the same fictional products as the synthetic datasheets `data/datasheets/vendor_a.pdf` to `vendor_c.pdf` (written by Kasak for the spec compliance agent), so the two agents can be tested together on matching documents. Its `spec_verdicts` are what the spec compliance agent returned for those datasheets.
+
+- `data/lead_times/market.csv` and `holdout.csv`: public web pages, one row per figure with its link, date and exact sentence; see `data/lead_times/README.md`.
+- `data/schedule/activities.csv`, `orders.csv`, `schedule.csv` and `holdout_case_*`: written by us (a sample data-center schedule and orders).
 
 ## Model and cost
 
