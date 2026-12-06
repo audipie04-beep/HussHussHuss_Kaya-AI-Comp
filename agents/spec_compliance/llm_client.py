@@ -63,6 +63,13 @@ def _select_provider() -> str:
     explicit = os.getenv("KAYA_PROVIDER", "").strip().lower()
     if explicit:
         return explicit
+    # The team's model setting (README) decides first: "gemini-..." or "groq/...". Having a key for
+    # another provider in .env must not switch the provider behind the team's back.
+    team_model = os.getenv("KAYA_MODEL", "").strip().lower()
+    if team_model.startswith("gemini"):
+        return "gemini"
+    if team_model.startswith("groq/"):
+        return "groq"
     if os.getenv("ANTHROPIC_API_KEY"):
         return "anthropic"
     if os.getenv("GROQ_API_KEY"):
