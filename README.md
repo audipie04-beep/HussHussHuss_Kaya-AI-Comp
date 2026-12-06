@@ -184,6 +184,21 @@ Only public documents or files we write ourselves; no confidential client data. 
 
 ## Model and cost
 
+Cost and time per run, measured on our own runs (the `time_seconds` and `model` each output reports):
+
+| Agent | AI model | Time per run (measured) | Cost per run |
+| --- | --- | --- | --- |
+| Spec Compliance Checker | Gemini 2.5 Flash | 13-28 s per datasheet (4 runs, 5-6 Dec) | $0 on the free tier |
+| Bid Leveler | Gemini 2.5 Flash | 5-6 s per bid package (cases 1 and 5, 5 Dec) | $0 on the free tier |
+| Product Discovery | Gemini 2.5 Flash (through the spec checker, once per shortlisted product) | 97 s for case 5 with 2 shortlisted products (6 Dec) | $0 on the free tier |
+| Delivery Risk Checker | none | under 0.1 s | $0 |
+| Clarification Drafter | none | 0.6 s | $0 |
+| Lead Time Predictor | none | under 0.1 s for 5 items | $0 |
+| Schedule Impact Simulator | none | about 1.5 s at 5,000 simulations | $0 |
+| Full chain (`run_procurement_chain`) | as above | about the sum of the agents it calls; the spec checks dominate | $0 on the free tier |
+
+Times depend on the model's response time, so treat them as rough. On the paid tier the AI agents would cost money: the outputs report `cost_usd` from the price table in `shared/llm.py`, but Google no longer lists a price for Gemini 2.5 Flash, so our measured runs show 0 and we have not measured a paid-tier cost.
+
 Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. The free tier allows only **20 requests per day per key for each model** (Hydrogen and Flash each have their own 20; a full bid leveler test of all 4 cases uses about 14). Flash is about 8 times faster. To use it, set `KAYA_MODEL=gemini-3.8-flash` in `.env`, or run one command with `KAYA_MODEL=gemini-3.8-flash python -m ...`. If both Gemini limits are used up, use Groq's free tier instead (1,000 requests a day): get a key at https://console.groq.com/keys, put it in `.env` as `GROQ_API_KEY=...`, and set `KAYA_MODEL=groq/openai/gpt-oss-120b`. It is less accurate than Gemini on our test cases (see Bid leveler accuracy), so check its decisions. A model missing from the price table in `shared/llm.py` (such as `gemini-2.5-flash`, which Google no longer lists) reports `cost_usd` 0 with a warning; that is not its real cost. Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
 
 ## Git workflow
