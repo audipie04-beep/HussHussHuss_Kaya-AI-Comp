@@ -1,0 +1,50 @@
+{
+ "note": "Written before any run. Amounts are informational (scored only if the agent returns numeric structured fields).",
+ "ack": {
+  "verdict_not_clean": true,
+  "must_find": {
+   "model": {"keys": ["model"], "expect": "VPT-2000-D vs VPT-2000-DX"},
+   "line_price_T-ACC": {"keys": ["price"], "code": "T-ACC", "amount": 250, "expect": "2750 vs 2500 per unit (1000 on line)"},
+   "total": {"keys": ["total"], "expect": "130800 vs 129800 (1000)"},
+   "surcharge": {"keys": ["surcharge","copper","adder"], "amount": 3200},
+   "ship_date": {"keys": ["ship"], "amount": 42, "expect": "42 days later"},
+   "lead_time_weeks": {"keys": ["lead"], "expect": "20 vs 24 weeks"},
+   "lead_time_clock": {"keys": ["lead","clock"], "expect": "order vs drawing approval", "alt": "may be the same discrepancy as weeks; accepted if any lead/clock flag exists"},
+   "payment_terms_not_confirmed": {"keys": ["payment"], "expect": "Net 30 omitted from ack"}
+  },
+  "must_not_flag": {
+   "incoterms": {"keys": ["incoterm","shipping"], "why": "F.O.B. origin equals FOB Origin ignoring case and punctuation"},
+   "warranty": {"keys": ["warranty"], "why": "2 years equals 24 months (compared by length)"},
+   "po_number": {"keys": ["po_number","po number"], "why": "matches"}
+  }
+ },
+ "invoice": {
+  "payment_action": "dispute",
+  "acceptable_payment_action": ["dispute","hold_payment"],
+  "never": "approve_payment",
+  "must_find": {
+   "unit_price_T-2000": {"keys": ["price"], "code": "T-2000", "expect": "121000 vs 118000 (3000)"},
+   "billed_gt_received_T-TEST": {"keys": ["receiv","billed","qty","quantity"], "code": "T-TEST", "expect": "billed 1, received 0 (1800)"},
+   "line_not_on_po_T-CRATE": {"keys": ["line","not_on_po","extra","unlisted","crate"], "code": "T-CRATE", "amount": 950},
+   "freight": {"keys": ["freight"], "amount": 2400},
+   "tax": {"keys": ["tax"], "amount": 4100},
+   "grand_total_arithmetic": {"keys": ["total","arithmetic"], "expect": "stated 137950, computed 137450 (500)"},
+   "already_paid": {"keys": ["paid","duplicate"], "expect": "VP-90231 passed in paid_invoice_ids"}
+  },
+  "must_not_flag": {
+   "partial_invoice_T-ACC": {"code": "T-ACC", "keys": ["receiv","billed","qty","quantity"], "why": "billed 3 = received 3 < ordered 4"},
+   "lower_price_T-ACC": {"code": "T-ACC", "keys": ["price"], "why": "2400 is below PO 2500"},
+   "invoice_number_missing": {"keys": ["invoice_number","missing_invoice"], "why": "VP-90231 present"},
+   "po_number": {"keys": ["po_number","po number"], "why": "matches"}
+  },
+  "debatable": ["A lower unit price might be flagged by a strict rule; key says it is fine.", "Billed>received for T-TEST could be reported as received-vs-ordered by line; matched by code + field keywords."]
+ },
+ "revision": {
+  "resolved": ["Impedance","Sound level"],
+  "still_failing": ["BIL"],
+  "regressed": ["Cooling class"],
+  "newly_failing": ["Bushing creepage"],
+  "dropped": ["DOE 2016"],
+  "must_not_flag": ["Oil type"]
+ }
+}

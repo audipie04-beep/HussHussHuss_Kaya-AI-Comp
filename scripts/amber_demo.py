@@ -121,6 +121,38 @@ SPEC_LIVE_ARGS = {
 }
 
 
+# Highlighted-PDF proof reports (report.html plus page images), served under /proofs.
+PROOFS_ROOT = ROOT / "output" / "proofs"
+PROOFS_ROOT.mkdir(parents=True, exist_ok=True)
+
+
+def _spec_proof_url(out: dict[str, Any]) -> str | None:
+    """Highlighted-PDF report for a spec compliance output, made once per run. No model call: it only marks,
+    on the PDF pages, the quotes the run already verified."""
+    run_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(out.get("run_id") or ""))
+    if not run_id or not out.get("findings"):
+        return None
+    folder = PROOFS_ROOT / f"run_{run_id}"
+    if not (folder / "report.html").exists():
+        from agents.spec_compliance.visual_proof import render_visual_proofs
+        from shared.documents import load
+        from shared.schemas import Finding
+
+        docs = {}
+        for f in out["findings"]:
+            for ev in f.get("evidence", []):
+                d = DOC_BY_FILE.get(ev.get("file", ""))
+                if d and ev["doc_id"] not in docs:
+                    docs[ev["doc_id"]] = load(ROOT / d["path"], ev["doc_id"])
+        if not docs:
+            return None
+        res = out.get("result") or {}
+        render_visual_proofs(findings=[Finding.model_validate(f) for f in out["findings"]], docs=list(docs.values()),
+                             output_dir=folder, item_id=out.get("item_id", ""), vendor_id=res.get("vendor_id"),
+                             verdict=res.get("verdict", "needs_review"))
+    return f"/proofs/run_{run_id}/report.html"
+
+
 # ---------- documents ----------
 
 def _doc_path(doc_id: str) -> Path:
@@ -391,8 +423,11 @@ async def _call(session: ClientSession, key: str, inputs: dict[str, Any], cut: s
     args, shown = _wire(key, inputs, cut)
     t0 = time.perf_counter()
     data = _extract_json(await session.call_tool(TOOLS[key], args))
-    return {"key": key, "tool": TOOLS[key], "arguments": shown, "output": data, "saved": False,
+    step = {"key": key, "tool": TOOLS[key], "arguments": shown, "output": data, "saved": False,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000), "used": _used(key, inputs, cut)}
+    if key == "spec" and "error" not in data:
+        step["proof_url"] = _spec_proof_url(data)
+    return step
 
 
 def _saved_step(key: str, inputs: dict[str, Any], cut: str | None = None) -> dict[str, Any]:
@@ -404,6 +439,8 @@ def _saved_step(key: str, inputs: dict[str, Any], cut: str | None = None) -> dic
         raise FileNotFoundError(f"There is no saved run of the {NAMES[key].lower()} for these inputs. Run it live.")
     step = {"key": key, "tool": TOOLS[key], "arguments": _wire(key, inputs, cut)[1], "output": out, "saved": True,
             "elapsed_ms": None, "used": _used(key, inputs, cut)}
+    if key == "spec":
+        step["proof_url"] = _spec_proof_url(out)
     if key == "leveler" and "spec" in has:
         # Say so if agent 1's current verdict differs from the one the saved bid run used.
         spec_res = (inputs.get("spec") or {}).get("result") or {}
@@ -512,6 +549,8 @@ async def api_run_demo(request: Request) -> JSONResponse:
                 saved_id = (_load_json(SAVED[key]) or {}).get("run_id")
                 step = {"key": key, "tool": TOOLS[key], "arguments": _wire(key, inputs)[1], "output": page[key],
                         "saved": page[key].get("run_id") == saved_id, "elapsed_ms": None, "used": _used(key, inputs)}
+                if key == "spec":
+                    step["proof_url"] = _spec_proof_url(page[key])
             elif key in LLM_AGENTS:
                 step = _saved_step(key, inputs)
             else:
@@ -691,8 +730,6 @@ async def index(request: Request) -> HTMLResponse:
     return HTMLResponse(PAGE_FILE.read_text(encoding="utf-8"))
 
 
-PROOFS_ROOT = ROOT / "output" / "proofs"
-PROOFS_ROOT.mkdir(parents=True, exist_ok=True)
 
 app = Starlette(
     routes=[

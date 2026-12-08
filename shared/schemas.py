@@ -57,6 +57,8 @@ class AgentOutput(BaseModel, Generic[ResultT]):
     human_reason: str | None = None
     model: str | None = None  # None when no AI model was used
     cost_usd: float = 0.0
+    tokens_in: int = 0  # prompt tokens over all model calls; 0 when no AI model was used
+    tokens_out: int = 0  # reply tokens (including thinking) over all model calls
     time_seconds: float = 0.0
 
 
@@ -93,5 +95,7 @@ def build_output(
         human_reason=reason,
         model=llm.model if llm else None,
         cost_usd=round(llm.cost_usd, 4) if llm else 0.0,
+        tokens_in=getattr(llm, "tokens_in", 0) if llm else 0,
+        tokens_out=getattr(llm, "tokens_out", 0) if llm else 0,
         time_seconds=round(time.perf_counter() - started, 2),
     )

@@ -238,6 +238,34 @@
   .link .go { text-align: right; }
 
   /* ---------- modal + toasts ---------- */
+  /* collapsible input panel */
+  .iconbtn { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink2); box-shadow: var(--shadow); }
+  .iconbtn:hover { background: var(--hover); color: var(--ink); }
+  .iconbtn svg { width: 18px; height: 18px; }
+  body.side-collapsed .layout { grid-template-columns: minmax(0, 1fr); }
+  body.side-collapsed aside { display: none; }
+  /* usage panel */
+  .usage-badge { font: 600 .74rem var(--mono); color: var(--ink2); background: var(--line2); border-radius: 6px; padding: 1px 6px; }
+  .scrim { position: fixed; inset: 0; background: rgba(15,23,42,.35); z-index: 54; display: none; }
+  .scrim.open { display: block; }
+  .drawer { position: fixed; top: 0; right: 0; height: 100vh; width: min(760px, 100vw); background: #fff; z-index: 55; box-shadow: -12px 0 40px rgba(15,23,42,.2); transform: translateX(105%); transition: transform .2s ease-out; display: flex; flex-direction: column; }
+  .drawer.open { transform: none; }
+  .drawer-h { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
+  .drawer-h b { font-size: 1.05rem; }
+  .drawer-b { overflow: auto; padding: 20px 22px 40px; display: grid; gap: 20px; align-content: start; }
+  .utiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .uwrap { overflow-x: auto; }
+  .utile { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .utile .k { font-size: .68rem; text-transform: uppercase; letter-spacing: .07em; color: var(--ink3); font-weight: 650; }
+  .utile .v { font-size: 1.3rem; font-weight: 700; margin-top: 2px; }
+  .utile .s { font-size: .76rem; color: var(--ink2); }
+  .utable { width: 100%; border-collapse: collapse; font-size: .82rem; }
+  .utable th { text-align: left; font-size: .66rem; text-transform: uppercase; letter-spacing: .07em; color: var(--ink3); font-weight: 650; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .utable td { padding: 8px; border-bottom: 1px solid var(--line2); vertical-align: top; }
+  .utable .r { text-align: right; }
+  .utable tfoot td { font-weight: 700; border-top: 2px solid var(--line); border-bottom: 0; }
+  .utable .noai td { color: var(--ink3); }
+  .uh { font-weight: 650; font-size: .92rem; margin-bottom: 6px; }
   .modal { position: fixed; inset: 0; background: rgba(15,23,42,.5); display: none; z-index: 50; padding: 36px; }
   .modal.open { display: flex; justify-content: center; align-items: flex-start; }
   .sheet { background: #fff; border-radius: 16px; width: min(1120px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(15,23,42,.25); }
@@ -279,20 +307,29 @@
 <body class="notes">
 <header>
   <div class="bar">
+    <button class="iconbtn" id="sideBtn" aria-controls="sidePanel" aria-expanded="true" title="Hide input documents">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
     <div class="brand"><div class="logo">A</div>Amber</div>
     <div class="vsep"></div>
     <div class="crumbs">Project Alpha &nbsp;/&nbsp; <b>480V switchgear</b> &nbsp;<span class="tool">SWGR-480V-01</span></div>
     <div class="grow"></div>
     <span class="status" id="conn"><span class="dot"></span>Connecting…</span>
     <label class="switch"><input type="checkbox" id="notesToggle" checked /><span class="track"></span>Presenter notes</label>
+    <button class="btn" id="usageBtn" aria-controls="usageDrawer" aria-expanded="false" title="Tokens and cost for every agent and the whole system">Usage <span class="usage-badge" id="usageBadge">$0</span></button>
     <button class="btn" id="uploadBtn" title="Test your own unseen PDF datasheet live via MCP">Upload PDF</button>
     <button class="btn" id="clearBtn">Clear runs</button>
     <button class="btn primary" id="runBtn">Run all agents</button>
   </div>
 </header>
 
+<div class="scrim" id="usageScrim"></div>
+<section class="drawer" id="usageDrawer" role="dialog" aria-modal="true" aria-labelledby="usageTitle" aria-hidden="true">
+  <div class="drawer-h"><b id="usageTitle">Tokens and cost</b><span class="muted small">every agent, and the whole system</span><div class="grow"></div><button class="x" id="usageClose" aria-label="Close usage panel">×</button></div>
+  <div class="drawer-b" id="usageBody"></div>
+</section>
 <div class="layout">
-  <aside>
+  <aside id="sidePanel">
     <div class="panel docs-pad"><div class="panel-h">Input documents <span class="count" id="docCount"></span></div><div id="docs"></div></div>
     <div class="panel"><div class="panel-h">MCP tools <span class="count" id="toolCount"></span></div><div class="tools" id="toolList"><span class="muted small">Loading…</span></div></div>
   </aside>
@@ -423,6 +460,7 @@ function staleWhy(k) {
 }
 
 function setStep(step) {
+  logUsage(step);
   STEPS[step.key] = { ...step, ranAt: Date.now() };
   Object.keys(LINK_STATE).forEach((id) => delete LINK_STATE[id]); // results changed: earlier "cut" views are out of date
 }
@@ -595,6 +633,7 @@ function clearRuns() {
 
 // ============ top-level rendering ============
 function render(fresh = []) {
+  renderUsageBadge(); if (usageOpen()) renderUsage();
   renderKpis(); renderPipe(); renderOutdated(); renderSteps(fresh); renderLinks();
   $("#runBtn").disabled = anyRunning(); $("#clearBtn").disabled = anyRunning() || !Object.keys(STEPS).length;
   $("#runBtn").innerHTML = anyRunning() && RUNNING.size === KEYS.length ? `<span class="spin"></span>Running all` : "Run all agents";
@@ -692,8 +731,9 @@ function costText(o, step) {
 // Saved runs made before Gemini 2.5 Flash had a price in our table recorded $0. These estimates come from
 // later runs of the same agent on the same documents with the same model, priced from their token counts (8 Dec).
 const SAVED_COST = {
-  spec: ["$0.015", "This saved run was made before the model had a price in our table. Later spec checks of 2-6 page datasheets with Gemini 2.5 Flash cost $0.014-0.015 each (8 Dec), priced from their token counts."],
-  discovery: ["$0.04", "This saved run was made before the model had a price in our table. It ran two spec checks; checking the same two datasheets with Gemini 2.5 Flash on 8 Dec cost $0.028 (46-page Siemens catalog) plus about $0.015 (ABB bulletin), priced from their token counts."],
+  spec: ["$0.015", "This saved run was made before the model had a price in our table. Later spec checks of 2-6 page datasheets with Gemini 2.5 Flash cost $0.014-0.015 each (8 Dec), priced from their token counts. Those counts left out the model's thinking tokens, so the real cost was higher."],
+  leveler: ["$0.009", "This saved run was made before the model had a price in our table. The same bid package, leveled on its own with Gemini 2.5 Flash on 8 Dec, cost $0.0087, priced from its token counts (thinking tokens included)."],
+  discovery: ["$0.04", "This saved run was made before the model had a price in our table. It ran two spec checks; checking the same two datasheets with Gemini 2.5 Flash on 8 Dec cost $0.028 (46-page Siemens catalog) plus about $0.015 (ABB bulletin), priced from their token counts. Those counts left out the model's thinking tokens, so the real cost was higher."],
 };
 function footer(step) {
   const o = step.output || {};
@@ -1099,7 +1139,7 @@ async function toggleLink(id) {
   try {
     const mode = AGENTS[l.dst].llm && !STEPS[l.dst].saved ? "live" : "saved";
     const data = await post("/api/ripple", { link: id, mode, inputs: inputsFor(l.dst) });
-    st.without = data.without; st.cut = true;
+    st.without = data.without; st.cut = true; logUsage(data.without, "link cut");
   } catch (e) { toast("Re-run failed: " + esc(e.message), "err", 9000); }
   st.busy = false; renderLinks();
 }
@@ -1146,7 +1186,8 @@ function openUploadModal() {
       const res = await fetch("/api/upload-spec", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      STEPS.spec = data.step;
+      logUsage(data.step, "uploaded PDF");
+      STEPS.spec = { ...data.step, ranAt: Date.now() };
       $("#modal").classList.remove("open");
       render();
       scrollToId("step-spec");
@@ -1167,6 +1208,113 @@ function openUploadModal() {
 $("#runBtn").onclick = runAll;
 $("#clearBtn").onclick = clearRuns;
 $("#uploadBtn").onclick = openUploadModal;
+
+// ============ collapsible input panel ============
+function setSide(collapsed) {
+  document.body.classList.toggle("side-collapsed", collapsed);
+  $("#sideBtn").setAttribute("aria-expanded", String(!collapsed));
+  $("#sideBtn").title = collapsed ? "Show input documents" : "Hide input documents";
+  try { localStorage.setItem("amber.sideCollapsed", collapsed ? "1" : "0"); } catch (_) {}
+}
+$("#sideBtn").onclick = () => setSide(!document.body.classList.contains("side-collapsed"));
+try { if (localStorage.getItem("amber.sideCollapsed") === "1") setSide(true); } catch (_) {}
+
+// ============ tokens and cost ============
+// Every result the page receives is logged once (by run ID). Saved runs cost nothing now: their cost was spent
+// when they were made, so "spent this session" counts only runs made live from this page.
+const USAGE_LOG = [];
+const isAI = (o) => !!(o && o.model && !/^none/i.test(o.model));
+function logUsage(step, how) {
+  const o = step && step.output;
+  if (!o || !o.run_id || USAGE_LOG.some((u) => u.run_id === o.run_id && u.saved === !!step.saved)) return;
+  USAGE_LOG.unshift({ run_id: o.run_id, key: step.key, at: Date.now(), saved: !!step.saved, how: how || (step.saved ? "saved run" : "live run"),
+    model: o.model || null, tokens_in: o.tokens_in ?? null, tokens_out: o.tokens_out ?? null, cost: o.cost_usd || 0, secs: o.time_seconds });
+}
+const fmtTok = (n) => n == null ? "—" : Number(n).toLocaleString("en-US");
+const fmtUsd = (n) => "$" + Number(n || 0).toFixed(4);
+// A token count is "recorded" when the run carries one; AI runs saved before 8 Dec carry none.
+const hasTok = (o) => isAI(o) && (o.tokens_in > 0 || o.tokens_out > 0);
+function sessionSpend() {
+  const live = USAGE_LOG.filter((u) => !u.saved && isAI(u));
+  return { calls: live.length, cost: live.reduce((a, u) => a + u.cost, 0),
+    tin: live.reduce((a, u) => a + (u.tokens_in || 0), 0), tout: live.reduce((a, u) => a + (u.tokens_out || 0), 0) };
+}
+function renderUsageBadge() {
+  const s = sessionSpend();
+  $("#usageBadge").textContent = s.calls ? fmtUsd(s.cost) : "$0";
+  $("#usageBadge").title = s.calls ? `${s.calls} live AI run(s) this session` : "No live AI runs this session";
+}
+const usageOpen = () => $("#usageDrawer").classList.contains("open");
+function rowCost(k, st) {
+  const o = st.output || {};
+  if (!isAI(o)) return { text: "$0", value: 0, note: "no AI model" };
+  if (o.cost_usd > 0) return { text: fmtUsd(o.cost_usd), value: o.cost_usd };
+  const est = st.saved && SAVED_COST[k];
+  if (est) return { text: `about ${est[0]}`, value: Number(est[0].replace("$", "")), note: "estimate", estimate: true };
+  return { text: "not recorded", value: 0, note: "saved before pricing" };
+}
+function renderUsage() {
+  const rows = KEYS.map((k) => {
+    const st = STEPS[k], a = AGENTS[k];
+    if (!st) return `<tr class="${a.llm ? "" : "noai"}"><td><b>${a.n}</b> ${esc(a.name)}</td><td>${a.llm ? "Gemini" : "none"}</td><td class="muted">not run</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td></tr>`;
+    const o = st.output || {}, c = rowCost(k, st), ai = isAI(o);
+    const src = st.uploaded ? "uploaded PDF" : st.saved ? "saved run" : ai ? "live run" : "live (rules)";
+    const tin = !ai ? "0" : hasTok(o) ? fmtTok(o.tokens_in) : `<span class="muted" title="This run was made before token counting was added (8 Dec)">not recorded</span>`;
+    const tout = !ai ? "0" : hasTok(o) ? fmtTok(o.tokens_out) : `<span class="muted">not recorded</span>`;
+    return `<tr class="${ai ? "" : "noai"}"><td><b>${a.n}</b> ${esc(a.name)}</td><td>${esc(o.model || "none")}</td><td>${esc(src)}</td>
+      <td class="r">${tin}</td><td class="r">${tout}</td><td class="r"${c.estimate ? ` title="${esc(SAVED_COST[k][1])}"` : ""}>${c.text}${c.estimate ? " <span class='muted small'>est.</span>" : ""}</td>
+      <td class="r">${o.time_seconds != null ? (o.time_seconds < 0.1 ? "&lt;0.1" : o.time_seconds) + " s" : "—"}</td></tr>`;
+  }).join("");
+  const done = KEYS.filter((k) => STEPS[k]);
+  const outs = done.map((k) => STEPS[k].output || {});
+  const aiOuts = outs.filter(isAI);
+  const tin = outs.reduce((s, o) => s + (hasTok(o) ? o.tokens_in : 0), 0);
+  const tout = outs.reduce((s, o) => s + (hasTok(o) ? o.tokens_out : 0), 0);
+  const costs = done.map((k) => rowCost(k, STEPS[k]));
+  const total = costs.reduce((s, c) => s + c.value, 0);
+  const untok = aiOuts.filter((o) => !hasTok(o)).length;
+  const anyEst = costs.some((c) => c.estimate);
+  const ses = sessionSpend();
+  const log = USAGE_LOG.slice(0, 40).map((u) => `<tr class="${isAI(u) ? "" : "noai"}"><td class="nw">${new Date(u.at).toLocaleTimeString()}</td><td>${esc(AGENTS[u.key]?.name || u.key)}</td><td>${esc(u.how)}</td>
+      <td class="r">${isAI(u) ? (u.tokens_in ? fmtTok(u.tokens_in) : "—") : "0"}</td><td class="r">${isAI(u) ? (u.tokens_out ? fmtTok(u.tokens_out) : "—") : "0"}</td>
+      <td class="r">${u.saved ? `<span class="muted" title="Loading a saved run makes no model call">$0 now</span>` : fmtUsd(u.cost)}</td></tr>`).join("");
+  $("#usageBody").innerHTML = `
+    <div class="utiles">
+      <div class="utile"><div class="k">Whole system</div><div class="v">${anyEst ? "about " : ""}${fmtUsd(total)}</div><div class="s">AI cost of the ${done.length} result(s) on the page${anyEst ? `, ${costs.filter((c) => c.estimate).length} estimated` : ""}${costs.some((c) => c.text === "not recorded") ? `, ${costs.filter((c) => c.text === "not recorded").length} not recorded` : ""}</div></div>
+      <div class="utile"><div class="k">Tokens on the page</div><div class="v">${tin + tout || !untok ? fmtTok(tin + tout) : "not recorded"}</div><div class="s">${fmtTok(tin)} in · ${fmtTok(tout)} out${untok ? ` · ${untok} run(s) not recorded` : ""}</div></div>
+      <div class="utile"><div class="k">Spent this session</div><div class="v">${fmtUsd(ses.cost)}</div><div class="s">${ses.calls} live AI run(s) from this page</div></div>
+      <div class="utile"><div class="k">Session tokens</div><div class="v">${fmtTok(ses.tin + ses.tout)}</div><div class="s">${fmtTok(ses.tin)} in · ${fmtTok(ses.tout)} out</div></div>
+    </div>
+    <div>
+      <div class="uh">By agent (the results on the page now)</div>
+      <div class="uwrap"><table class="utable"><thead><tr><th>Agent</th><th>Model</th><th>Source</th><th class="r">Input tokens</th><th class="r">Output tokens</th><th class="r">Cost</th><th class="r">Time</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr><td colspan="3">Whole system</td><td class="r">${fmtTok(tin)}</td><td class="r">${fmtTok(tout)}</td><td class="r">${anyEst ? "about " : ""}${fmtUsd(total)}</td><td></td></tr></tfoot>
+      </table></div>
+      <p class="muted small" style="margin:8px 0 0">Costs are what each run would cost at the model's published paid-tier price per token (Gemini 2.5 Flash: $0.30 per million input tokens, $2.50 per million output tokens, thinking tokens included); our free-tier runs were billed $0. Agents 3 to 6, 8 and 9 use no AI model, so they cost $0. AI runs saved before 8 Dec have no token record${anyEst ? "; their cost is an estimate from later runs of the same documents" : ""}.</p>
+    </div>
+    <div>
+      <div class="uh">Every run this session</div>
+      ${USAGE_LOG.length ? `<div class="uwrap"><table class="utable"><thead><tr><th>Time</th><th>Agent</th><th>How</th><th class="r">Input tokens</th><th class="r">Output tokens</th><th class="r">Spent</th></tr></thead><tbody>${log}</tbody></table></div>` : `<div class="muted small">No runs yet. Press Run all agents, or run any agent.</div>`}
+    </div>`;
+}
+let usageReturn = null;
+function openUsage() {
+  usageReturn = document.activeElement;
+  renderUsage();
+  $("#usageDrawer").classList.add("open"); $("#usageScrim").classList.add("open");
+  $("#usageDrawer").setAttribute("aria-hidden", "false"); $("#usageBtn").setAttribute("aria-expanded", "true");
+  $("#usageClose").focus();
+}
+function closeUsage() {
+  $("#usageDrawer").classList.remove("open"); $("#usageScrim").classList.remove("open");
+  $("#usageDrawer").setAttribute("aria-hidden", "true"); $("#usageBtn").setAttribute("aria-expanded", "false");
+  usageReturn?.focus?.();
+}
+$("#usageBtn").onclick = () => usageOpen() ? closeUsage() : openUsage();
+$("#usageClose").onclick = closeUsage;
+$("#usageScrim").onclick = closeUsage;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && usageOpen()) closeUsage(); });
 render();
 loadDocs();
 loadTools();

@@ -67,6 +67,8 @@ class LLMResult(Generic[T]):
     model: str
     cost_usd: float
     seconds: float
+    tokens_in: int = 0  # prompt tokens
+    tokens_out: int = 0  # reply tokens, including the model's thinking tokens (billed as output)
 
 
 def _clean(schema):
@@ -198,7 +200,7 @@ def ask(system: str, prompt: str, schema: type[T]) -> LLMResult[T]:
             raise RuntimeError(f"Reply did not match the expected schema: {error}") from error
         price_in, price_out = PRICES.get(MODEL, (0.0, 0.0))
         cost = (tokens_in * price_in + tokens_out * price_out) / 1_000_000
-        return LLMResult(parsed, MODEL, cost, time.perf_counter() - start)
+        return LLMResult(parsed, MODEL, cost, time.perf_counter() - start, tokens_in, tokens_out)
 
     response = _get_client().models.generate_content(
         model=MODEL,
@@ -221,4 +223,4 @@ def ask(system: str, prompt: str, schema: type[T]) -> LLMResult[T]:
     tokens_out = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
     price_in, price_out = PRICES.get(MODEL, (0.0, 0.0))
     cost = (tokens_in * price_in + tokens_out * price_out) / 1_000_000
-    return LLMResult(parsed, MODEL, cost, time.perf_counter() - start)
+    return LLMResult(parsed, MODEL, cost, time.perf_counter() - start, tokens_in, tokens_out)

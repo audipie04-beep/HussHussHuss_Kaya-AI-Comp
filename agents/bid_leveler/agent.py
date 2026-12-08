@@ -1082,7 +1082,8 @@ def run(inp: Input) -> AgentOutput[Result]:
                                      or (bool(inp.spec_questions.get(v)) and v in contenders),
                                      inp.spec_questions.get(v, [])))]
 
-    llm = (LLMResult(None, calls[0].model, sum(c.cost_usd for c in calls), sum(c.seconds for c in calls))
+    llm = (LLMResult(None, calls[0].model, sum(c.cost_usd for c in calls), sum(c.seconds for c in calls),
+                     sum(c.tokens_in for c in calls), sum(c.tokens_out for c in calls))
            if calls else None)
     result = Result(bids=bids, recommended_vendor_id=winner, reasons=reasons, revisions=revisions,
                     allowance_rates={n: r for n, r in rates.items() if r}, questions=questions,

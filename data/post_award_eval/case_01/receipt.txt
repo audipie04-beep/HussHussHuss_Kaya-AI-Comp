@@ -1,0 +1,11 @@
+NORTHBRIDGE UTILITY SERVICES - RECEIVING
+DELIVERY RECEIPT
+
+PO Number: PO-48213
+Vendor: Voltara Power Systems LLC
+Received Date: 2027-04-02
+
+Item   Description                                   Qty   Unit Price   Amount
+T-2000  2000 kVA pad-mount transformer, 12.47kV-480Y  1   $118,000.00   $118,000.00
+T-ACC   LV bushing accessory kit                      3   $2,500.00     $7,500.00
+T-TEST  Factory test report package                   0   $1,800.00     $0.00

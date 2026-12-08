@@ -1208,6 +1208,8 @@ def run(inp: Input) -> AgentOutput[Result]:
             continue
         verdicts.append(other.result.verdict)
         output.cost_usd += other.cost_usd
+        output.tokens_in += other.tokens_in
+        output.tokens_out += other.tokens_out
     output.result.verdict_runs = verdicts
     output.cost_usd = round(output.cost_usd, 6)
     output.time_seconds = round(time.perf_counter() - started, 2)

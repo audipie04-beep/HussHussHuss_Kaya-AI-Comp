@@ -406,6 +406,7 @@ def run(inp: Input) -> AgentOutput[Result]:
     findings: list[Finding] = []
     docs_by_id: dict[str, Document] = {spec_doc.doc_id: spec_doc}
     total_cost = 0.0
+    total_in = total_out = 0
     models_used: set[str] = set()
 
     errors: list[str] = []
@@ -435,6 +436,8 @@ def run(inp: Input) -> AgentOutput[Result]:
             errors.append(f"{doc.path.name}: {type(exc).__name__}: {str(exc)[:160]}")
             continue
         total_cost += spec_out.cost_usd
+        total_in += spec_out.tokens_in
+        total_out += spec_out.tokens_out
         if spec_out.model:
             models_used.add(spec_out.model)
         # The spec check names this datasheet by its own file name; use this catalog's unique id instead,
@@ -579,6 +582,7 @@ def run(inp: Input) -> AgentOutput[Result]:
 
     output = build_output("product_discovery", inp.project_id, inp.item_id, findings, result, started)
     output.cost_usd = round(total_cost, 4)
+    output.tokens_in, output.tokens_out = total_in, total_out
     output.model = "+".join(sorted(models_used)) if models_used else None
     forbidden = signoff and clause == "not_allowed"
     if recommended is None or errors or forbidden or skipped:

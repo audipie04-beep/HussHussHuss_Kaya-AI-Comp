@@ -1,0 +1,20 @@
+{
+ "as_of": "2026-12-01",
+ "vendors": {
+  "V-NORTE":   {"tier":"trusted","trust_score":100.0,"on_time_pct":100.0,"late_orders":0,"open_overdue":0,"price_creep_pct":0.0,
+                "alt":{}},
+  "V-BRIGHT":  {"tier":"caution","trust_score":76.4,"on_time_pct":33.3,"late_orders":4,"open_overdue":0,"price_creep_pct":0.0,
+                "alt":{"trust_score":[77.3]}},
+  "V-COBALT":  {"tier":"caution","trust_score":74.9,"on_time_pct":100.0,"late_orders":0,"open_overdue":0,"price_creep_pct":5.75,
+                "alt":{}},
+  "V-DUNMORE": {"tier":"trusted","trust_score":85.0,"on_time_pct":75.0,"late_orders":1,"open_overdue":1,"price_creep_pct":0.0,"overdue_days_late":30,
+                "alt":{"trust_score":[86.5,90.6,92.5],"on_time_pct":[80.0],"late_orders":[0]}},
+  "V-EVER":    {"tier":"insufficient_history","trust_score":null,"alt":{}},
+  "V-ZEPHYR":  {"tier":"trusted","trust_score":100.0,"needs_human_po":"PO-Z3",
+                "alt":{"tier":["insufficient_history"],"trust_score":[null]}}
+ },
+ "cross_check_caution": {"recommended":"V-BRIGHT","tier":"caution","warning":true,"needs_human":true},
+ "cross_check_no_history": {"recommended":"V-GHOST","tier":"no_history","tier_alt":[null,"none","unknown","insufficient_history","not_found"],"warning":true,"needs_human":true},
+ "control_trusted": {"recommended":"V-NORTE","tier":"trusted","warning":false},
+ "tolerance": 0.1
+}

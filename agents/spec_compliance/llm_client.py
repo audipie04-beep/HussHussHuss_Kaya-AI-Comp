@@ -126,9 +126,11 @@ def _ask_gemini(system: str, prompt: str, schema: type[T], max_tokens: int) -> L
 
     usage = getattr(response, "usage_metadata", None)
     in_tokens = getattr(usage, "prompt_token_count", 0) or 0
-    out_tokens = getattr(usage, "candidates_token_count", 0) or 0
+    # Thinking tokens are billed as output tokens. Before 8 Dec they were left out here, so earlier spec
+    # check costs were reported too low.
+    out_tokens = (getattr(usage, "candidates_token_count", 0) or 0) + (getattr(usage, "thoughts_token_count", 0) or 0)
     return LLMResult(parsed=parsed, model=model, cost_usd=_cost(GEMINI_PRICES, model, in_tokens, out_tokens),
-                     seconds=elapsed)
+                     seconds=elapsed, tokens_in=in_tokens, tokens_out=out_tokens)
 
 
 def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLMResult[T]:
@@ -210,6 +212,7 @@ def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLM
     in_tokens = usage.get("prompt_tokens", 0) or 0
     out_tokens = usage.get("completion_tokens", 0) or 0
     return LLMResult(parsed=parsed, model=f"groq/{model}", cost_usd=_cost(GROQ_PRICES, model, in_tokens, out_tokens),
+                     tokens_in=in_tokens, tokens_out=out_tokens,
                      seconds=elapsed)
 
 
@@ -220,10 +223,11 @@ def _ask_ollama(system: str, prompt: str, schema: type[T], max_tokens: int) -> L
         raise RuntimeError("KAYA_PROVIDER=ollama needs the model in KAYA_MODEL, e.g. KAYA_MODEL=ollama/llama3:latest")
     model = team_model[len("ollama/"):]
     start = time.perf_counter()
-    content, _, _ = ask_ollama(model, system, prompt, schema, {"temperature": 0.0, "num_predict": max_tokens})
+    content, in_tokens, out_tokens = ask_ollama(model, system, prompt, schema, {"temperature": 0.0, "num_predict": max_tokens})
     elapsed = time.perf_counter() - start
     parsed = schema.model_validate_json(content)
-    return LLMResult(parsed=parsed, model=team_model, cost_usd=0.0, seconds=elapsed)
+    return LLMResult(parsed=parsed, model=team_model, cost_usd=0.0, seconds=elapsed, tokens_in=in_tokens,
+                     tokens_out=out_tokens)
 
 
 def ask_structured(system: str, prompt: str, schema: type[T], max_tokens: int = 16000) -> LLMResult[T]:
@@ -249,4 +253,6 @@ def combine_llm_results(results: list[LLMResult], final_parsed: T) -> LLMResult[
         model=models[0] if len(models) == 1 else "+".join(models),
         cost_usd=sum(r.cost_usd for r in results),
         seconds=sum(r.seconds for r in results),
+        tokens_in=sum(r.tokens_in for r in results),
+        tokens_out=sum(r.tokens_out for r in results),
     )

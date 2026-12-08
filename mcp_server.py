@@ -444,6 +444,8 @@ def run_procurement_chain(
                 "run_id": out.get("run_id"),
                 "model": out.get("model"),
                 "cost_usd": out.get("cost_usd", 0.0),
+                "tokens_in": out.get("tokens_in", 0),
+                "tokens_out": out.get("tokens_out", 0),
                 "time_seconds": out.get("time_seconds", 0.0),
                 "verified_quotes": f"{ev_ok}/{len(ev_all)}",
                 "needs_human": out.get("needs_human", False),
@@ -602,6 +604,8 @@ def run_procurement_chain(
         "human_checklist": human_checklist,
         "decision_memo_markdown": "\n".join(memo_lines),
         "total_cost_usd": total_cost,
+        "total_tokens_in": sum(a["tokens_in"] for a in audit_trail),
+        "total_tokens_out": sum(a["tokens_out"] for a in audit_trail),
         "total_time_seconds": total_time,
         "audit_trail": audit_trail,
         "outputs": {

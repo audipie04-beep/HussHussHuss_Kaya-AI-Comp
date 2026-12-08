@@ -215,6 +215,20 @@ class ReviewFixesTests(unittest.TestCase):
         self.assertIn("over_shipment:ITEM-1", fields)
         self.assertEqual(out.result.payment_action, "dispute")
 
+    def test_fixes_from_blind_test(self) -> None:
+        """The blind test (data/post_award_eval/case_01) found these three; fixed after the run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            po = PO.replace("Payment Terms: Net 30", "Payment Terms: Net 30\nIncoterms: FOB Origin").replace("Tax: $0.00\n", "")
+            oa = po.replace("PO Number: PO-9", "Customer PO Number: PO-9").replace("FOB Origin", "F.O.B. origin")
+            inv = po.replace("PO Number", "Invoice Number: I-3\nPO Number").replace(
+                "Total Price: $2,000.00", "Tax: $100.00\nTotal Price: $2,100.00")
+            p = _write(Path(tmp), po=po, oa=oa, rc=po, inv=inv)
+            ack = run(Input(po_path=p["po"], acknowledgment_path=p["oa"]))
+            bill = run(Input(po_path=p["po"], receipt_path=p["rc"], invoice_path=p["inv"]))
+        self.assertEqual(ack.result.verdict, "approved")  # same PO number and same shipping terms
+        self.assertIn("tax", {d.field for d in bill.result.discrepancies})  # tax on an invoice, none on the PO
+        self.assertEqual(bill.result.payment_action, "hold_payment")
+
     def test_revision_drift_newly_failing_and_dropped(self) -> None:
         rev0 = {"findings": [{"topic": "warranty", "status": "deviates", "evidence": []}]}
         rev1 = {"findings": [{"topic": "enclosure", "status": "deviates", "evidence": []}]}

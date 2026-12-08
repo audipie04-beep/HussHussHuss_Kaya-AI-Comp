@@ -1,0 +1,18 @@
+VOLTARA POWER SYSTEMS LLC
+INVOICE
+
+Invoice Number: VP-90231
+PO Number: PO-48213
+Vendor: Voltara Power Systems LLC
+Invoice Date: 2027-04-05
+Payment Terms: Net 30
+
+Item   Description                                   Qty   Unit Price   Amount
+T-2000  2000 kVA pad-mount transformer, 12.47kV-480Y  1   $121,000.00   $121,000.00
+T-ACC   LV bushing accessory kit                      3   $2,400.00     $7,200.00
+T-TEST  Factory test report package                   1   $1,800.00     $1,800.00
+T-CRATE Export crating                                1   $950.00       $950.00
+
+Freight: $2,400.00
+Tax: $4,100.00
+Total Price: $137,950.00

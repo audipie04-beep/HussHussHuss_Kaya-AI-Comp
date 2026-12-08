@@ -1,0 +1,19 @@
+NORTHBRIDGE UTILITY SERVICES
+PURCHASE ORDER
+
+PO Number: PO-48213
+Vendor: Voltara Power Systems LLC
+Order Date: 2026-11-02
+Model Number: VPT-2000-D
+Ship Date: 2027-03-15
+Lead Time: 20 weeks from order
+Incoterms: FOB Origin
+Warranty: 24 months
+Payment Terms: Net 30
+
+Item   Description                                   Qty   Unit Price   Amount
+T-2000  2000 kVA pad-mount transformer, 12.47kV-480Y  1   $118,000.00   $118,000.00
+T-ACC   LV bushing accessory kit                      4   $2,500.00     $10,000.00
+T-TEST  Factory test report package                   1   $1,800.00     $1,800.00
+
+Total Price: $129,800.00

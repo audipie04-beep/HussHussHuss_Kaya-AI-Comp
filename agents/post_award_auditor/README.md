@@ -14,10 +14,11 @@ Checks what a supplier sends after award against the signed purchase order. Rule
 
 ## Document format
 
-Text or PDF. Fields come from `Label: value` lines (for example `PO Number:`, `Vendor:`, `Model Number:`, `Ship Date:`, `Lead Time:`, `Incoterms:`, `Warranty:`, `Payment Terms:`, `Freight:`, `Tax:`, `Total Price:`, `Invoice Number:`, and surcharge labels such as `Copper Surcharge:`). Line items are table rows `code  description  qty  unit price  amount`, or `LINE: code | description | qty=1 | unit=$10.00 | total=$10.00`. Dates must be `YYYY-MM-DD`; any other date format is sent to a person, never guessed.
+Text or PDF. Fields come from `Label: value` lines (for example `PO Number:` or `Customer PO Number:`, `Vendor:`, `Model Number:`, `Ship Date:`, `Lead Time:`, `Incoterms:`, `Warranty:`, `Payment Terms:`, `Freight:`, `Tax:`, `Total Price:`, `Invoice Number:`, and surcharge labels such as `Copper Surcharge:`). Line items are table rows `code  description  qty  unit price  amount`, or `LINE: code | description | qty=1 | unit=$10.00 | total=$10.00`. Dates must be `YYYY-MM-DD`; any other date format is sent to a person, never guessed.
 
 ## Limits
 
 - It reads labeled fields and table rows. A scanned invoice, or one laid out in a way it can't read, is held for a person rather than approved.
 - Shipping and payment terms are compared word for word (case and punctuation ignored), so a reworded but equivalent term is flagged for a person to confirm.
-- Tested on the synthetic documents in `data/post_award/` and 7 review cases in its tests (11 tests in all). It has no blind test yet.
+- Tested on the synthetic documents in `data/post_award/` and 12 unit tests.
+- Blind test (`data/post_award_eval/case_01/`, a transformer order written by an independent assistant that had not seen this code): 29/32 checks on the one run. The three misses were tax on an invoice whose PO has no tax line (not flagged), "F.O.B. origin" read as different from "FOB Origin", and the label `Customer PO Number:` not read. All three were fixed after the run and now have a unit test; the case has not been rerun blind.

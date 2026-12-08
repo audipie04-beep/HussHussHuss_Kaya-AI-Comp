@@ -1,0 +1,19 @@
+VOLTARA POWER SYSTEMS LLC
+Order Acknowledgment  -  Ref OA-77120
+
+Customer PO Number: PO-48213
+Vendor: Voltara Power Systems LLC
+Acknowledged: 2026-11-05
+Model Number: VPT-2000-DX
+Ship Date: 2027-04-26
+Lead Time: 24 weeks from drawing approval
+Incoterms: F.O.B. origin
+Warranty: 2 years
+
+Item   Description                                   Qty   Unit Price   Amount
+T-2000  2000 kVA pad-mount transformer, 12.47kV-480Y  1   $118,000.00   $118,000.00
+T-ACC   LV bushing accessory kit                      4   $2,750.00     $11,000.00
+T-TEST  Factory test report package                   1   $1,800.00     $1,800.00
+
+Copper Surcharge: $3,200.00
+Total Price: $130,800.00

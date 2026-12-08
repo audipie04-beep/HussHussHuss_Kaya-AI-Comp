@@ -1,0 +1,59 @@
+{
+ "agent": "spec_compliance",
+ "run_id": "rev1",
+ "project_id": "alpha",
+ "item_id": "xfmr",
+ "findings": [
+  {
+   "finding_id": "F0",
+   "topic": "Impedance 5.75 percent",
+   "status": "complies",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F1",
+   "topic": "BIL rating 125 kV",
+   "status": "deviates",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F2",
+   "topic": "Sound level 65 dB",
+   "status": "complies",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F3",
+   "topic": "Cooling class KNAN",
+   "status": "deviates",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F4",
+   "topic": "Oil type mineral",
+   "status": "complies",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F5",
+   "topic": "Bushing creepage distance",
+   "status": "deviates",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  }
+ ],
+ "result": {},
+ "overall_confidence": 0.9,
+ "needs_human": false
+}

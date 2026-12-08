@@ -22,4 +22,6 @@ Every vendor's finding cites the CSV rows it used. A date that isn't `YYYY-MM-DD
 
 ## Limits
 
-The demo's history file is simulated. A few orders say little about a supplier; the score does not weight recent orders more. It has no blind test yet.
+The demo's history file is simulated. A few orders say little about a supplier; the score does not weight recent orders more.
+
+Blind test (`data/vendor_scorecard_eval/case_01/`, 6 fictional suppliers and 24 orders by an independent assistant that had not seen this code, scores worked out by hand from this README): 38/40 checks strict, 40/40 counting the alternatives written down before the run. Every score matched the hand calculation to 0.1. The two strict misses were labels this README doesn't fix: a caution vendor's finding is `unclear` (the key said `deviates`), and a pick with no history is tier `insufficient_history` (the key said `no_history`).

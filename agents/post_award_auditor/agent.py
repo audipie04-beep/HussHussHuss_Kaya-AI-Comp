@@ -138,7 +138,9 @@ class _LineItem:
 
 _KEY_ALIASES: dict[str, tuple[str, ...]] = {
     "vendor": ("vendor", "supplier", "seller", "vendor name", "supplier name", "sold by", "remit to"),
-    "po_number": ("po number", "po #", "po no", "po no.", "purchase order", "purchase order number", "po id", "customer po"),
+    "po_number": ("po number", "po #", "po no", "po no.", "purchase order", "purchase order number", "purchase order no",
+                  "purchase order no.", "po id", "po ref", "po reference", "customer po", "customer po number",
+                  "customer po no", "customer po no.", "customer po #", "your po", "your po number", "buyer po number"),
     "invoice_number": ("invoice number", "invoice #", "invoice no", "invoice no.", "invoice id"),
     "model_number": ("model number", "model", "model no", "model no.", "part number", "catalog number"),
     "subtotal": ("subtotal", "sub-total", "equipment subtotal"),
@@ -239,7 +241,9 @@ def _signed(x: float) -> str:
 
 
 def _norm_text(s: str) -> str:
-    return re.sub(r"[^a-z0-9%$.]+", " ", s.lower()).strip()
+    """Case, spacing and punctuation don't matter ("F.O.B. origin" == "FOB Origin"); decimal points in numbers do."""
+    s = re.sub(r"(?<!\d)\.|\.(?!\d)", "", s.lower())
+    return re.sub(r"[^a-z0-9%$.]+", " ", s).strip()
 
 
 def _norm_id(s: str) -> str:
@@ -601,7 +605,7 @@ def _audit_three_way_invoice(po_doc: Document, receipt_doc: Document, invoice_do
     freight = _parse_money(inv_f["freight"].value) if "freight" in inv_f else 0.0
     tax = _parse_money(inv_f["tax"].value) if "tax" in inv_f else 0.0
     po_freight = _parse_money(po_f["freight"].value) if "freight" in po_f else 0.0
-    po_tax = _parse_money(po_f["tax"].value) if "tax" in po_f else None
+    po_tax = _parse_money(po_f["tax"].value) if "tax" in po_f else 0.0  # a PO with no tax line allows none
     if (freight or 0.0) > (po_freight or 0.0) + CONFIG["money_tolerance_usd"]:
         dispute = True
         diff = round((freight or 0.0) - (po_freight or 0.0), 2)
@@ -609,12 +613,13 @@ def _audit_three_way_invoice(po_doc: Document, receipt_doc: Document, invoice_do
         rep.flag(cat, "freight", "invoice_freight", "high", f"${po_freight or 0.0:,.2f}", f"${freight:,.2f}",
                  f"The invoice charges ${freight:,.2f} freight; the PO allows ${po_freight or 0.0:,.2f}.",
                  [_ev(inv_f["freight"])] + ([_ev(po_f["freight"])] if "freight" in po_f else []), dollars=diff)
-    if po_tax is not None and (tax or 0.0) > po_tax + CONFIG["money_tolerance_usd"]:
+    if (tax or 0.0) > (po_tax or 0.0) + CONFIG["money_tolerance_usd"]:
         hold = True
-        rep.flag(cat, "tax", "invoice_tax", "medium", f"${po_tax:,.2f}", f"${tax:,.2f}",
-                 f"The invoice adds ${tax:,.2f} tax; the PO shows ${po_tax:,.2f}. Tax may be owed, so a person should confirm.",
-                 [_ev(inv_f["tax"]), _ev(po_f["tax"])], status="unclear", dollars=round((tax or 0.0) - po_tax, 2),
-                 confidence=0.6)
+        po_says = f"shows ${po_tax:,.2f}" if "tax" in po_f else "has no tax line"
+        rep.flag(cat, "tax", "invoice_tax", "medium", f"${po_tax or 0.0:,.2f}", f"${tax:,.2f}",
+                 f"The invoice adds ${tax:,.2f} tax; the PO {po_says}. Tax may be owed, so a person should confirm.",
+                 [_ev(inv_f["tax"])] + ([_ev(po_f["tax"])] if "tax" in po_f else []), status="unclear",
+                 dollars=round((tax or 0.0) - (po_tax or 0.0), 2), confidence=0.6)
 
     # Grand total = lines + surcharges + freight + tax.
     tot = inv_f.get("total_price")

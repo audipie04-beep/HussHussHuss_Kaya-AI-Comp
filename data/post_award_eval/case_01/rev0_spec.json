@@ -1,0 +1,59 @@
+{
+ "agent": "spec_compliance",
+ "run_id": "rev0",
+ "project_id": "alpha",
+ "item_id": "xfmr",
+ "findings": [
+  {
+   "finding_id": "F0",
+   "topic": "Impedance 5.75 percent",
+   "status": "deviates",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F1",
+   "topic": "BIL rating 125 kV",
+   "status": "deviates",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F2",
+   "topic": "Sound level 65 dB",
+   "status": "deviates",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F3",
+   "topic": "Cooling class KNAN",
+   "status": "complies",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F4",
+   "topic": "DOE 2016 efficiency",
+   "status": "complies",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  },
+  {
+   "finding_id": "F5",
+   "topic": "Oil type mineral",
+   "status": "complies",
+   "explanation": "x",
+   "confidence": 0.9,
+   "evidence": []
+  }
+ ],
+ "result": {},
+ "overall_confidence": 0.9,
+ "needs_human": false
+}
