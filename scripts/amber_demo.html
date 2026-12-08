@@ -4,6 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Amber · Procurement agents</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <style>
   :root {
     --bg: #f6f7f9; --card: #ffffff; --line: #e3e6eb; --line2: #eef0f3; --hover: #f3f4f6;
@@ -302,6 +305,256 @@
     .kpis { grid-template-columns: repeat(2, 1fr); } .pipe { grid-template-columns: repeat(4, 1fr); }
     .crumbs, .vsep { display: none; } .placeholder { grid-template-columns: 1fr; } .placeholder .msg { text-align: left; }
   }
+
+  /* ================= design layer: production polish ================= */
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --line: #e4e7ec; --line2: #eef0f3; --hover: #f4f5f7;
+    --ink: #101828; --ink2: #475467; --ink3: #98a2b3;
+    --accent: #c2410c; --accent-bg: #fff7ed; --accent-line: #fed7aa;
+    --red: #b42318; --red-bg: #fef3f2; --amber: #b54708; --amber-bg: #fffaeb;
+    --green: #067647; --green-bg: #ecfdf3; --blue: #175cd3; --blue-bg: #eff8ff;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --shadow: 0 1px 2px rgba(16,24,40,.05);
+    --shadow-lg: 0 12px 32px -8px rgba(16,24,40,.16), 0 4px 8px -4px rgba(16,24,40,.06);
+    --r: 12px;
+  }
+  html { font-size: 16px; }
+  body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-feature-settings: "cv11", "ss01"; letter-spacing: -.003em; }
+  ::selection { background: #fde3cf; }
+
+  /* navbar */
+  header { background: rgba(255,255,255,.88); backdrop-filter: saturate(180%) blur(10px); -webkit-backdrop-filter: saturate(180%) blur(10px); }
+  .bar { max-width: none; height: 60px; padding: 0 20px; gap: 12px; }
+  .brand { font-size: 1rem; font-weight: 650; gap: 9px; }
+  .logo { width: 28px; height: 28px; border-radius: 8px; font-size: .85rem; background: linear-gradient(140deg, #fb923c, #c2410c); box-shadow: inset 0 -1px 0 rgba(0,0,0,.12); }
+  .crumbs { font-size: .86rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .crumbs .tool { margin-left: 4px; }
+  .status { font-size: .76rem; padding: 4px 10px; border-color: var(--line); background: #fff; }
+  .dot { width: 7px; height: 7px; }
+  .dot.on { background: #12b76a; box-shadow: 0 0 0 3px #d1fadf; }
+  .tb-group { display: flex; align-items: center; gap: 4px; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--line); }
+  .tb-group .switch { padding: 0 10px; font-size: .82rem; }
+  .switch .track { width: 30px; height: 18px; }
+  .switch .track::after { width: 14px; height: 14px; }
+  .switch input:checked + .track::after { left: 14px; }
+  .iconbtn { width: 34px; height: 34px; border-color: transparent; box-shadow: none; background: transparent; }
+  .iconbtn:hover { background: var(--hover); }
+
+  /* buttons */
+  .btn { border-radius: 8px; padding: 8px 14px; font-size: .84rem; font-weight: 600; gap: 7px; box-shadow: var(--shadow); border-color: #d0d5dd; color: #344054; }
+  .btn:hover:not(:disabled) { background: #f9fafb; border-color: #c4c9d2; }
+  .btn.primary { background: #101828; border-color: #101828; color: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.18); }
+  .btn.primary:hover:not(:disabled) { background: #1d2939; border-color: #1d2939; }
+  .btn.ghost { border-color: transparent; box-shadow: none; background: transparent; color: var(--ink2); padding: 7px 10px; }
+  .btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--ink); border-color: transparent; }
+  .btn.ghost svg { width: 16px; height: 16px; }
+  .btn.sm { padding: 5px 10px; font-size: .78rem; border-radius: 7px; }
+  .btn.warn { background: #fff; color: var(--amber); border-color: #fedf89; }
+  .usage-badge { font-size: .7rem; background: var(--line2); color: var(--ink2); border-radius: 5px; padding: 1px 6px; }
+
+  /* layout and panels */
+  .layout { max-width: 1560px; padding: 24px 24px 80px; grid-template-columns: 264px minmax(0, 1fr); gap: 24px; }
+  aside { top: 84px; gap: 14px; max-height: calc(100vh - 100px); }
+  .panel { border-radius: var(--r); border-color: var(--line); box-shadow: var(--shadow); }
+  .panel-h { padding: 12px 14px 4px; font-size: .84rem; font-weight: 600; }
+  .side-h { font-size: .66rem; letter-spacing: .06em; margin: 12px 14px 4px; font-weight: 600; }
+  .doc { font-size: .82rem; padding: 6px 8px; gap: 9px; }
+  .ext { font-size: .56rem; width: 30px; border-radius: 4px; padding: 2px 0; }
+  .tools code { font-size: .7rem; }
+
+  /* page header */
+  .page-h { margin-bottom: 18px; }
+  .page-h h1 { font-size: 1.5rem; font-weight: 650; letter-spacing: -.022em; }
+  .page-h p { font-size: .9rem; max-width: 760px; }
+
+  /* KPIs */
+  .kpis { gap: 12px; margin-bottom: 14px; }
+  .kpi { padding: 16px 18px; }
+  .kpi .l { font-size: .7rem; letter-spacing: .04em; font-weight: 600; }
+  .kpi .v { font-size: 1.6rem; font-weight: 650; letter-spacing: -.025em; margin: 6px 0 2px; }
+  .kpi .s { font-size: .8rem; }
+  .kpi.empty .v { color: #d0d5dd; }
+
+  /* pipeline: one tidy row of 9 */
+  .pipe { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; padding: 4px; margin-bottom: 14px; }
+  .pcell { border-radius: 8px; position: relative; }
+  .pstep { gap: 8px; padding: 8px 6px 8px 8px; font-size: .72rem; }
+  .pstep b { font-size: .8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .ic { width: 22px; height: 22px; font-size: .68rem; border-width: 1.5px; }
+  .s-done .ic { background: #12b76a; border-color: #12b76a; }
+  .prun { position: absolute; right: 6px; top: 50%; margin: -12px 0 0; width: 24px; height: 24px; border-radius: 6px; box-shadow: var(--shadow); opacity: 0; transition: opacity .15s; }
+  .pstep { padding-right: 4px; }
+  .pcell:hover .prun, .prun:focus-visible { opacity: 1; }
+  .pcell:not(:last-child)::after { content: ""; position: absolute; right: -2px; top: 50%; width: 2px; height: 14px; margin-top: -7px; background: var(--line); border-radius: 1px; }
+
+  /* agent cards */
+  .step { border-radius: var(--r); margin-bottom: 16px; scroll-margin-top: 76px; }
+  .step-h { padding: 14px 18px; gap: 12px; }
+  .step-h .n { width: 28px; height: 28px; border-radius: 8px; font-size: .82rem; font-weight: 650; background: var(--accent-bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .step.s-ready .step-h .n, .step.s-locked .step-h .n { box-shadow: inset 0 0 0 1px var(--line); }
+  .step-h h2 { font-size: 1rem; font-weight: 600; letter-spacing: -.012em; }
+  .step-h .what { font-size: .82rem; }
+  .uses { font-size: .72rem; }
+  .dep { border-radius: 5px; font-weight: 500; }
+  .step-b { padding: 18px; }
+  .step-f { padding: 10px 18px; font-size: .74rem; background: #fcfcfd; }
+  .tool { font-size: .7rem; background: var(--line2); border-radius: 5px; }
+
+  /* presenter notes: a quiet callout, not a banner */
+  .say { border: 0; border-left: 3px solid var(--accent); background: #fffaf5; border-radius: 0 8px 8px 0; padding: 10px 14px; font-size: .88rem; color: #344054; }
+  .say::before { content: "Note"; background: none; color: var(--accent); padding: 0; margin-right: 8px; font-size: .68rem; letter-spacing: .06em; }
+  mark { background: #fef0c7; padding: 0 2px; border-radius: 3px; }
+
+  /* status badges: sentence case, quieter */
+  .pill { text-transform: none; letter-spacing: 0; font-size: .74rem; font-weight: 600; padding: 2px 9px 2px 8px; }
+  .pill::before { width: 6px; height: 6px; }
+  .p-deviates, .p-fails, .p-high, .p-above { box-shadow: inset 0 0 0 1px #fecdca; }
+  .p-missing, .p-unclear, .p-needs_review, .p-medium, .p-unknown, .p-stale, .p-below { box-shadow: inset 0 0 0 1px #fedf89; }
+  .p-complies, .p-passes, .p-low, .p-on_time, .p-none, .p-rec, .p-within { box-shadow: inset 0 0 0 1px #abefc6; }
+  .p-human, .p-live { box-shadow: inset 0 0 0 1px #b2ddff; }
+  .p-saved, .p-no_quote { background: #f2f4f7; color: #475467; box-shadow: inset 0 0 0 1px #e4e7ec; }
+
+  /* summary chips, tables */
+  .summary { gap: 12px; margin-bottom: 14px; }
+  .summary .big { font-size: 1.02rem; font-weight: 600; }
+  .count { border-radius: 7px; padding: 3px 10px; font-size: .78rem; }
+  .sub-h { font-size: .7rem; letter-spacing: .05em; font-weight: 600; margin: 18px 0 8px; }
+  table { font-size: .86rem; }
+  th { font-size: .68rem; letter-spacing: .04em; font-weight: 600; color: #667085; padding: 8px 12px; background: #f9fafb; }
+  td { padding: 10px 12px; }
+  tbody tr:hover td { background: #fcfcfd; }
+  tr.win td, tr.win:hover td { background: #f6fef9; }
+  .tablewrap { border-radius: 10px; }
+  .viewbtn { border-radius: 7px; padding: 5px 10px; font-size: .76rem; }
+  .fchip, .ev { border-radius: 6px; }
+  .outdated { border-radius: 10px; font-size: .86rem; border-color: #fedf89; }
+  .whatif { border-radius: 10px; background: #fcfcfd; }
+
+  /* connections */
+  .links-h { padding: 14px 18px; } .links-h h2 { font-size: 1rem; font-weight: 600; }
+  .links-b { padding: 6px 18px 14px; }
+  .achip { border-radius: 7px; font-size: .8rem; font-weight: 500; }
+  .box { border-radius: 8px; }
+
+  /* overlays */
+  .sheet, .drawer { box-shadow: var(--shadow-lg); }
+  .drawer { width: min(820px, 100vw); }
+  .drawer-h { padding: 14px 20px; } .drawer-h b { font-size: 1rem; font-weight: 600; }
+  .utile { border-radius: 10px; } .utile .v { font-size: 1.2rem; font-weight: 650; letter-spacing: -.02em; }
+  .toast { border-radius: 10px; font-size: .84rem; box-shadow: var(--shadow-lg); }
+
+  #uploadForm input[type=file] { font-size: .82rem; color: var(--ink2); border: 1px dashed #d0d5dd; border-radius: 10px; padding: 12px; background: #fcfcfd; width: 100%; }
+  #uploadForm input[type=file]::file-selector-button { font: 600 .8rem "Inter", sans-serif; border: 1px solid #d0d5dd; background: #fff; color: #344054; border-radius: 7px; padding: 6px 12px; margin-right: 12px; cursor: pointer; }
+  #uploadForm input[type=text]:focus { outline: 2px solid #fed7aa; border-color: var(--accent) !important; }
+  /* indigo and slate color scheme */
+  :root {
+    --accent: #4f46e5; --accent-bg: #eef2ff; --accent-line: #c7d2fe;
+    --ink: #0f172a; --ink2: #475569; --ink3: #94a3b8; --bg: #f8fafc; --line: #e2e8f0; --line2: #f1f5f9; --hover: #f1f5f9;
+  }
+  ::selection { background: #e0e7ff; }
+  .say { background: #f8f9ff; }
+  .step.flash { border-color: var(--accent-line); box-shadow: 0 0 0 4px #e0e7ff; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); }
+  .btn.primary:hover:not(:disabled) { background: #4338ca; border-color: #4338ca; }
+  .whatif input[type=range], #uploadForm input[type=checkbox] { accent-color: var(--accent); }
+  #uploadForm input[type=text]:focus { outline-color: var(--accent-line); }
+
+  /* agents as vertical navigation */
+  .agents-nav .pipe { display: flex; flex-direction: column; gap: 0; padding: 2px 8px 10px; margin: 0; border: 0; box-shadow: none; background: none; }
+  .agents-nav .pcell { border-radius: 8px; }
+  .agents-nav .pcell::after { content: ""; position: absolute; left: 18px; right: auto; top: 30px; bottom: -6px; width: 1.5px; height: auto; margin: 0; background: var(--line); }
+  .agents-nav .pcell:last-child::after { display: none; }
+  .agents-nav .pstep { padding: 6px 34px 6px 6px; gap: 10px; }
+  .agents-nav .pstep b { font-size: .82rem; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .agents-nav .pstep .st { font-size: .7rem; color: var(--ink3); }
+  .agents-nav .ic { position: relative; z-index: 1; }
+  .agents-nav .s-done .ic { background: #12b76a; border-color: #12b76a; }
+  .agents-nav .s-stale .st { color: var(--amber); }
+  .fold > summary { list-style: none; cursor: pointer; padding-bottom: 10px; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--ink3); border-bottom: 1.5px solid var(--ink3); transform: rotate(-45deg); margin-left: 8px; transition: transform .15s; }
+  .fold[open] > summary::after { transform: rotate(45deg); }
+  .fold > summary .count { margin-left: auto; }
+  .fold:not([open]) { padding-bottom: 0; }
+
+  /* theme toggle icons */
+  #themeBtn .i-sun { display: none; }
+  [data-theme="dark"] #themeBtn .i-sun { display: block; }
+  [data-theme="dark"] #themeBtn .i-moon { display: none; }
+
+  /* ---------- dark theme ---------- */
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0b1120; --card: #111827; --line: #1f2a3c; --line2: #182234; --hover: #1a2436;
+    --ink: #e5e9f0; --ink2: #a3aebf; --ink3: #6b778a;
+    --accent: #818cf8; --accent-bg: #1e1b4b; --accent-line: #3730a3;
+    --red: #f97066; --red-bg: #2b1215; --amber: #fdb022; --amber-bg: #2a1f0a;
+    --green: #47cd89; --green-bg: #0b2a1b; --blue: #84adff; --blue-bg: #0f1f3d;
+    --shadow: 0 1px 2px rgba(0,0,0,.4);
+  }
+  [data-theme="dark"] body { background: var(--bg); color: var(--ink); }
+  [data-theme="dark"] header { background: rgba(11,17,32,.85); }
+  [data-theme="dark"] .status, [data-theme="dark"] .btn, [data-theme="dark"] .achip, [data-theme="dark"] .fchip,
+  [data-theme="dark"] .ev, [data-theme="dark"] .count, [data-theme="dark"] .dep, [data-theme="dark"] .prun,
+  [data-theme="dark"] .drawer, [data-theme="dark"] .sheet, [data-theme="dark"] .proofcard,
+  [data-theme="dark"] .sheet-b pre, [data-theme="dark"] .sheet-b table { background: var(--card); color: var(--ink); border-color: var(--line); }
+  [data-theme="dark"] .btn:hover:not(:disabled), [data-theme="dark"] .fchip:hover, [data-theme="dark"] .ev:hover { background: var(--hover); }
+  [data-theme="dark"] .btn.ghost { background: transparent; color: var(--ink2); }
+  [data-theme="dark"] .btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  [data-theme="dark"] .btn.primary { background: var(--accent); border-color: var(--accent); color: #0b1120; }
+  [data-theme="dark"] .btn.primary:hover:not(:disabled) { background: #a5b4fc; }
+  [data-theme="dark"] .btn.primary:disabled { background: var(--line); border-color: var(--line); color: var(--ink3); }
+  [data-theme="dark"] .btn.warn { background: var(--amber-bg); border-color: #5c4310; }
+  [data-theme="dark"] .viewbtn { background: transparent; border-color: #5b2620; }
+  [data-theme="dark"] .viewbtn.amb { border-color: #5c4310; }
+  [data-theme="dark"] .sheet-b, [data-theme="dark"] .step-f, [data-theme="dark"] th, [data-theme="dark"] .box,
+  [data-theme="dark"] .whatif, [data-theme="dark"] pre.json, [data-theme="dark"] pre.mail { background: #0d1524; }
+  [data-theme="dark"] tbody tr:hover td { background: #141e30; }
+  [data-theme="dark"] tr.win td, [data-theme="dark"] tr.win:hover td { background: #0c2219; }
+  [data-theme="dark"] .say { background: #15173a; color: var(--ink); }
+  [data-theme="dark"] mark { background: #4a3a0c; color: #fde68a; }
+  [data-theme="dark"] .tool, [data-theme="dark"] .usage-badge, [data-theme="dark"] .p-saved, [data-theme="dark"] .p-no_quote { background: #1c2638; color: var(--ink2); }
+  [data-theme="dark"] .pill { box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+  [data-theme="dark"] .ext.pdf { background: #3a1515; color: #fda29b; }
+  [data-theme="dark"] .ext.txt { background: #1c2638; color: #a3aebf; }
+  [data-theme="dark"] .ext.csv { background: #0f2c1d; color: #75e0a7; }
+  [data-theme="dark"] .ic { background: var(--card); border-color: #334155; }
+  [data-theme="dark"] .s-done .ic { color: #0b1120; }
+  [data-theme="dark"] .kpi.empty .v, [data-theme="dark"] .box.idle .v { color: #334155; }
+  [data-theme="dark"] .kpi.stale { background: repeating-linear-gradient(135deg, var(--card), var(--card) 10px, #1a1708 10px, #1a1708 20px); }
+  [data-theme="dark"] .switch .track { background: #334155; }
+  [data-theme="dark"] .rangebar { background: #1f2a3c; }
+  [data-theme="dark"] .rangebar .mk { background: #1f2a3c; }
+  [data-theme="dark"] .rangebar .m { background: var(--ink); }
+  [data-theme="dark"] .outdated, [data-theme="dark"] .banner.stale { background: var(--amber-bg); border-color: #5c4310; color: var(--amber); }
+  [data-theme="dark"] .outdated b { color: #fec84b; }
+  [data-theme="dark"] .banner.err, [data-theme="dark"] .box.cut { background: var(--red-bg); border-color: #5b2620; }
+  [data-theme="dark"] .toast { background: #1e293b; }
+  [data-theme="dark"] .tag { background: var(--green-bg); }
+  [data-theme="dark"] input[type=text], [data-theme="dark"] input[type=number], [data-theme="dark"] .whatif .wi-num input { background: var(--card); color: var(--ink); border-color: var(--line); }
+  [data-theme="dark"] .whatif .wi-num span { background: var(--line2); }
+  [data-theme="dark"] #uploadForm input[type=file] { background: #0d1524; border-color: #334155; }
+  [data-theme="dark"] #uploadForm input[type=file]::file-selector-button { background: var(--card); color: var(--ink); border-color: #334155; }
+  [data-theme="dark"] .src { background: #1c2638; }
+  [data-theme="dark"] .sheet-b > img, [data-theme="dark"] .proofcard img { background: #fff; }
+  [data-theme="dark"] ::selection { background: #3730a3; }
+
+  @media (max-width: 1280px) {
+
+    .tb-group .switch { display: none; }
+  }
+  @media (max-width: 900px) {
+    .crumbs, .status { display: none; }
+    .btn.ghost .usage-badge + *, #uploadBtn { display: none; }
+
+    .layout { padding: 16px 12px 60px; }
+  }
+  @media (max-width: 1200px) {
+    .agents-nav .pipe { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .agents-nav .pcell::after { display: none; }
+  }
+  @media (max-width: 700px) { .agents-nav .pipe { grid-template-columns: 1fr 1fr; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body class="notes">
@@ -314,11 +567,19 @@
     <div class="vsep"></div>
     <div class="crumbs">Project Alpha &nbsp;/&nbsp; <b>480V switchgear</b> &nbsp;<span class="tool">SWGR-480V-01</span></div>
     <div class="grow"></div>
-    <span class="status" id="conn"><span class="dot"></span>Connecting…</span>
-    <label class="switch"><input type="checkbox" id="notesToggle" checked /><span class="track"></span>Presenter notes</label>
-    <button class="btn" id="usageBtn" aria-controls="usageDrawer" aria-expanded="false" title="Tokens and cost for every agent and the whole system">Usage <span class="usage-badge" id="usageBadge">$0</span></button>
-    <button class="btn" id="uploadBtn" title="Test your own unseen PDF datasheet live via MCP">Upload PDF</button>
-    <button class="btn" id="clearBtn">Clear runs</button>
+    <span class="status" id="conn" title="Agents are called through the MCP server"><span class="dot"></span>Connecting…</span>
+    <div class="tb-group">
+      <button class="iconbtn" id="themeBtn" title="Switch to dark theme" aria-label="Switch to dark theme">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <label class="switch" title="Show the short notes that explain each result"><input type="checkbox" id="notesToggle" checked /><span class="track"></span>Notes</label>
+      <button class="btn ghost" id="usageBtn" aria-controls="usageDrawer" aria-expanded="false" title="Tokens and cost for every agent and the whole system">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Usage <span class="usage-badge" id="usageBadge">$0</span></button>
+      <button class="btn ghost" id="uploadBtn" title="Check your own vendor datasheet (PDF) against the spec, live through MCP">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>Upload PDF</button>
+      <button class="btn ghost" id="clearBtn" title="Clear every result on the page">Clear</button>
+    </div>
     <button class="btn primary" id="runBtn">Run all agents</button>
   </div>
 </header>
@@ -330,8 +591,9 @@
 </section>
 <div class="layout">
   <aside id="sidePanel">
-    <div class="panel docs-pad"><div class="panel-h">Input documents <span class="count" id="docCount"></span></div><div id="docs"></div></div>
-    <div class="panel"><div class="panel-h">MCP tools <span class="count" id="toolCount"></span></div><div class="tools" id="toolList"><span class="muted small">Loading…</span></div></div>
+    <nav class="panel agents-nav" aria-label="Agents"><div class="panel-h">Agents <span class="count">9</span></div><div class="pipe" id="pipe"></div></nav>
+    <details class="panel docs-pad fold" open><summary class="panel-h">Input documents <span class="count" id="docCount"></span></summary><div id="docs"></div></details>
+    <details class="panel fold"><summary class="panel-h">MCP tools <span class="count" id="toolCount"></span></summary><div class="tools" id="toolList"><span class="muted small">Loading…</span></div></details>
   </aside>
 
   <main>
@@ -344,7 +606,6 @@
       <button class="btn" onclick="scrollToId('links')">How agents connect ↓</button>
     </div>
     <div class="kpis" id="kpis"></div>
-    <div class="panel pipe" id="pipe"></div>
     <div id="outdated"></div>
     <div id="steps"></div>
     <section class="panel" id="links" style="scroll-margin-top:90px">
@@ -550,7 +811,7 @@ document.addEventListener("click", (ev) => {
 async function loadTools() {
   try {
     const r = await (await fetch("/api/tools")).json();
-    $("#conn").innerHTML = `<span class="dot on"></span>MCP server connected · stdio`;
+    $("#conn").innerHTML = `<span class="dot on"></span>MCP connected`;
     $("#toolCount").textContent = r.tools.length + " live";
     $("#toolList").innerHTML = r.tools.map((t) => `<code title="${esc(t.description)}">${esc(t.name)}</code>`).join("");
   } catch (e) {
@@ -648,7 +909,7 @@ function renderPipe() {
     const av = availDeps(k);
     const tip = `${a.llm ? "Load the saved real run" : STEPS[k] ? "Run again" : "Run"}${a.deps.length ? (av.length ? `, using ${namesOf(av)}` : ", on its own") : ""}`;
     return `<div class="pcell s-${st}"><button class="pstep" onclick="scrollToId('step-${k}')" title="Go to ${esc(a.name)}">
-      <span class="ic">${st === "done" ? "✓" : st === "stale" ? "!" : a.n}</span><span class="lbl"><b>${a.short}</b><span class="st">${esc(txt)}</span></span></button>
+      <span class="ic">${st === "done" ? "✓" : st === "stale" ? "!" : a.n}</span><span class="lbl"><b>${esc(a.name)}</b><span class="st">${esc(txt)}${a.llm ? " · AI" : ""}</span></span></button>
       <button class="prun" title="${esc(tip)}" aria-label="${esc(tip)}" ${can ? "" : "disabled"} onclick="runOne('${k}', 'saved', {scroll:true})">${PLAY}</button></div>`;
   }).join("");
 }
@@ -1001,7 +1262,7 @@ function renderPostAward(step) {
     if (d.days_impact) imp.push(`${d.days_impact > 0 ? "+" : ""}${d.days_impact}d`);
     return `<tr>
       <td><span class="tool">${esc(d.category)}</span></td>
-      <td><b>${esc(pretty(d.field))}</b></td>
+      <td><b>${esc(pretty(String(d.field).split(":")[0]))}</b>${String(d.field).includes(":") ? ` <span class="tool">${esc(String(d.field).split(":").slice(1).join(":"))}</span>` : ""}</td>
       <td>${pill(sevKind(d.severity), d.severity)}</td>
       <td class="small">${esc(d.expected || "—")}</td>
       <td class="small">${esc(d.found || "—")}</td>
@@ -1016,8 +1277,8 @@ function renderPostAward(step) {
       <button class="btn sm ${activeCase === "clean" ? "primary" : ""}" onclick="runPostAwardCase('clean')">Clean order (all match)</button>
     </div>
     <div class="summary">
-      ${pill(vKind, pretty(r.verdict || "unknown"))}
-      ${pill(pKind, pretty(r.payment_action || "not_applicable"))}
+      ${pill(vKind, "Verdict: " + pretty(r.verdict || "unknown").toLowerCase())}
+      ${r.payment_action && r.payment_action !== "not_applicable" ? pill(pKind, "Payment: " + pretty(r.payment_action).toLowerCase()) : ""}
       <div class="counts">
         <span class="count"><b>${disc.length}</b> discrepancies</span>
         <span class="count"><b>${money(r.oa_price_change_usd || 0)}</b> price change in acknowledgment</span>
@@ -1145,29 +1406,29 @@ async function toggleLink(id) {
 }
 
 function openUploadModal() {
-  $("#mTitle").textContent = "Test your own PDF live (MCP)";
+  $("#mTitle").textContent = "Check your own datasheet";
   $("#mSub").textContent = "Runs agent 1 (spec compliance) on your file with Gemini";
   $("#mBody").innerHTML = `
     <form id="uploadForm" style="display:grid;gap:14px;max-width:560px">
-      <div class="muted small">Upload any unseen vendor datasheet PDF to prove there are no built-in answers. Every quote is verified verbatim and highlighted on the PDF page.</div>
+      <div class="muted small">Check any vendor datasheet against the project spec, live through the MCP server. Every quote is checked against your file and highlighted on its page.</div>
       <label style="display:grid;gap:5px;font-size:.88rem">
         <b>Vendor datasheet (.pdf or .txt) *</b>
         <input type="file" name="datasheet" accept=".pdf,.txt,.md" required />
       </label>
       <label style="display:grid;gap:5px;font-size:.88rem">
-        <b>Project spec (.pdf or .txt) <span class="muted">(optional — defaults to Project Alpha 480V Switchgear Spec)</span></b>
+        <b>Project spec (.pdf or .txt) <span class="muted" style="font-weight:400">optional; defaults to the Project Alpha switchgear spec</span></b>
         <input type="file" name="spec" accept=".pdf,.txt,.md" />
       </label>
       <label style="display:grid;gap:5px;font-size:.88rem">
-        <b>Vendor label <span class="muted">(optional)</span></b>
-        <input type="text" name="vendor_id" placeholder="e.g. Judge-Vendor-X" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit" />
+        <b>Vendor name <span class="muted" style="font-weight:400">optional</span></b>
+        <input type="text" name="vendor_id" placeholder="e.g. Vendor D" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit" />
       </label>
       <label style="display:flex;align-items:center;gap:8px;font-size:.86rem">
         <input type="checkbox" name="fast_mode" value="true" checked />
         <span><b>Fast mode</b> (one model call instead of two; quotes are still checked against the file)</span>
       </label>
       <div style="display:flex;gap:10px;align-items:center;margin-top:4px">
-        <button type="submit" class="btn primary" id="uploadSubmit">Check PDF live via MCP</button>
+        <button type="submit" class="btn primary" id="uploadSubmit">Run spec check</button>
         <span class="muted small" id="uploadStatus"></span>
       </div>
     </form>`;
@@ -1199,7 +1460,7 @@ function openUploadModal() {
       toast("Upload check failed: " + esc(err.message), "err", 9000);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Check PDF live via MCP";
+      btn.textContent = "Run spec check";
     }
   };
 }
@@ -1215,6 +1476,18 @@ function setSide(collapsed) {
   $("#sideBtn").setAttribute("aria-expanded", String(!collapsed));
   $("#sideBtn").title = collapsed ? "Show input documents" : "Hide input documents";
   try { localStorage.setItem("amber.sideCollapsed", collapsed ? "1" : "0"); } catch (_) {}
+}
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const next = theme === "dark" ? "light" : "dark";
+  $("#themeBtn").title = $("#themeBtn").ariaLabel = `Switch to ${next} theme`;
+  try { localStorage.setItem("amber.theme", theme); } catch (_) {}
+}
+$("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+{
+  let saved = null;
+  try { saved = localStorage.getItem("amber.theme"); } catch (_) {}
+  setTheme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 }
 $("#sideBtn").onclick = () => setSide(!document.body.classList.contains("side-collapsed"));
 try { if (localStorage.getItem("amber.sideCollapsed") === "1") setSide(true); } catch (_) {}
