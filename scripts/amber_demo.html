@@ -588,6 +588,28 @@
   .rform fieldset label:has(input:checked) { border-color: var(--accent); background: var(--accent-bg); }
   .rform input[type=radio] { accent-color: var(--accent); margin-top: 3px; }
   .ractions { display: flex; justify-content: flex-end; gap: 8px; }
+  .rgrid { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .rgrid .rform { max-width: none; }
+  .rsrc { display: grid; gap: 12px; position: sticky; top: 0; }
+  .rsblock { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .rsh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-bottom: 1px solid var(--line2); font-size: .86rem; }
+  .rsh .linkbtn { margin-left: auto; }
+  .rimg { display: block; width: 100%; background: #fff; }
+  .rq { margin: 0; padding: 12px 14px; border-left: 3px solid var(--accent); font-size: .88rem; color: var(--ink2); }
+  .rtext { margin: 0; padding: 12px 14px; max-height: 420px; overflow: auto; font: .8rem/1.6 var(--mono); white-space: pre-wrap; background: var(--card); }
+  .rhit { background: #fef0c7; color: inherit; padding: 1px 2px; border-radius: 3px; outline: 2px solid #fdb022; }
+  .rcsv { border: 0; border-radius: 0; max-height: 360px; } .rcsv td { white-space: nowrap; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+  .rcsv tr.hitrow td { background: #fef0c7; font-weight: 600; }
+  [data-theme="dark"] .rhit, [data-theme="dark"] .rcsv tr.hitrow td { background: #4a3a0c; color: #fde68a; }
+  .rfull { max-height: calc(100vh - 220px); overflow: auto; background: var(--line2); }
+  .rpage { padding: 10px 10px 0; } .rpage:last-child { padding-bottom: 10px; }
+  .rpage img { display: block; width: 100%; background: #fff; box-shadow: 0 1px 3px rgba(16,24,40,.12); border-radius: 4px; }
+  .rpage.hit img { outline: 2px solid var(--accent); }
+  .rpn { display: block; font-size: .74rem; color: var(--ink3); margin-bottom: 4px; }
+  .rpage.hit .rpn { color: var(--accent); font-weight: 600; }
+  .rtext.full, .rcsv.full { max-height: none; }
+  .rsrc-empty { padding: 16px; color: var(--ink2); font-size: .88rem; background: var(--card); border: 1px dashed var(--line); border-radius: 12px; }
+  @media (max-width: 1000px) { .rgrid { grid-template-columns: 1fr; } .rsrc { position: static; } }
   /* production tiles: sentence case labels */
   .otile .k { text-transform: none; letter-spacing: 0; font-size: .8rem; font-weight: 500; color: var(--ink2); }
   @media (max-width: 1000px) { .setup-grid { grid-template-columns: 1fr; } .setup-side { order: -1; position: sticky; top: 68px; z-index: 5; max-height: 55vh; box-shadow: var(--shadow-lg); } }
@@ -1750,7 +1772,8 @@ function openReview(keys) {
   if (!items.length) return;
   $("#mTitle").textContent = items.length === 1 ? `Review: ${pretty(items[0].topic)}` : `Review ${items.length} findings`;
   $("#mSub").textContent = items.length === 1 ? AGENTS[items[0].k].name : "The same decision and note apply to each";
-  $("#mBody").innerHTML = `<form id="reviewForm" class="rform">
+  const one = items.length === 1;
+  $("#mBody").innerHTML = (one ? `<div class="rgrid">` : "") + `<form id="reviewForm" class="rform">
     ${items.length === 1 ? `<div class="rfind">${pill(items[0].status)} <span>${esc(items[0].explanation || "")}</span></div>` : `<ul class="rlist">${items.slice(0, 8).map((f) => `<li>${pill(f.status)} ${esc(AGENTS[f.k].short)}: ${esc(pretty(f.topic))}</li>`).join("")}${items.length > 8 ? `<li class="muted">and ${items.length - 8} more</li>` : ""}</ul>`}
     <fieldset><legend>Decision</legend>
       <label><input type="radio" name="decision" value="confirmed" checked><span><b>Confirmed</b> The issue is real. Act on it (ask the supplier, change the award or the order).</span></label>
@@ -1760,8 +1783,9 @@ function openReview(keys) {
     <label class="rfield">Note <textarea name="note" rows="3" placeholder="What you decided and why"></textarea></label>
     <label class="rfield">Reviewer <input name="reviewer" required value="${esc(WS.reviewer || "")}" placeholder="Your name"></label>
     <div class="ractions"><button type="button" class="btn" onclick="closeModal()">Cancel</button><button type="submit" class="btn primary" id="reviewSave">Save decision</button></div>
-  </form>`;
+  </form>` + (one ? `<section class="rsrc" aria-label="Source" id="rsrc"><div class="muted small">Loading the source…</div></section></div>` : "");
   $("#modal").classList.add("open");
+  if (one) renderSource(items[0]);
   $("#reviewForm").onsubmit = async (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
@@ -1777,6 +1801,67 @@ function openReview(keys) {
       toast(`Saved ${data.saved} decision${data.saved > 1 ? "s" : ""}: ${DECISION_LABEL[fd.get("decision")].toLowerCase()}.`);
     } catch (e) { $("#reviewSave").disabled = false; toast(esc(e.message), "err", 8000); }
   };
+}
+// The finding's evidence, opened where it was found: PDF pages with the quote highlighted by the server,
+// CSV rows with the quoted row marked, text with the quote marked.
+let REVIEW_ITEM = null;
+async function renderSource(f) {
+  REVIEW_ITEM = f;
+  const host = $("#rsrc"); if (!host) return;
+  const evs = (f.evidence || []).slice(0, 3);
+  if (!evs.length) { host.innerHTML = `<div class="rsrc-empty">This finding has no quoted source. It was worked out from other agents' results.</div>`; return; }
+  const parts = await Promise.all(evs.map(async (e) => {
+    const d = docByFile(e.file);
+    const where = e.location || (e.page ? `page ${e.page}` : "");
+    const head = `<div class="rsh"><span class="ext ${esc((e.file.split(".").pop() || "").toLowerCase())}">${esc((e.file.split(".").pop() || "").toUpperCase())}</span><b>${esc(e.file)}</b><span class="muted small">${esc(where)}</span>${e.verified ? `<span class="small" style="color:var(--green)">quote found</span>` : `<span class="small" style="color:var(--red)">quote not found</span>`}${d ? `<button type="button" class="linkbtn" onclick="showFullSource(${evs.indexOf(e)})">Open full document</button>` : ""}</div>`;
+    const quote = `<blockquote class="rq">${esc(e.quote || "")}</blockquote>`;
+    if (!d) return head + quote;
+    if (d.kind === "pdf" && e.page) return head + `<img class="rimg" src="${pageUrl(d.id, e.page, e.quote, f.status, false)}" alt="${esc(e.file)} page ${e.page}, quote highlighted" />`;
+    try {
+      const data = await (await fetch(`/api/doc?doc=${encodeURIComponent(d.id)}`)).json();
+      const q = (e.quote || "").trim();
+      if (data.kind === "csv") {
+        const [hd, ...rows] = data.rows;
+        let i = rows.findIndex((r) => q && r.join(",").includes(q.slice(0, 40)));
+        if (i < 0 && e.page) i = e.page - 2;
+        const lo = Math.max(0, i - 4), hi = Math.min(rows.length, i + 5);
+        return head + `<div class="tablewrap rcsv"><table><thead><tr>${hd.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.slice(lo, hi).map((r, j) => `<tr${lo + j === i ? ' class="hitrow"' : ""}>${r.map((c) => `<td title="${esc(c)}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      }
+      let html = esc(data.text);
+      if (q && data.text.includes(q)) html = html.replace(esc(q), `<mark class="rhit">${esc(q)}</mark>`);
+      return head + `<pre class="rtext">${html}</pre>`;
+    } catch (_) { return head + quote; }
+  }));
+  host.innerHTML = parts.map((h) => `<div class="rsblock">${h}</div>`).join("");
+  host.querySelectorAll(".rhit, .hitrow").forEach((el) => el.scrollIntoView({ block: "center" }));
+}
+// The whole document in the review dialog's right pane, scrolled to the quote.
+async function showFullSource(i) {
+  const f = REVIEW_ITEM, host = $("#rsrc"); if (!f || !host) return;
+  const e = (f.evidence || [])[i], d = e && docByFile(e.file); if (!d) return;
+  const q = (e.quote || "").trim();
+  const head = `<div class="rsh"><button type="button" class="btn sm" onclick="renderSource(REVIEW_ITEM)">Back to the quote</button><b>${esc(d.label)}</b><span class="muted small">${esc(e.file)}</span></div>`;
+  host.innerHTML = `<div class="rsblock">${head}<div class="rfull"><div class="muted small" style="padding:14px">Loading…</div></div></div>`;
+  const body = host.querySelector(".rfull");
+  if (d.kind === "pdf") {
+    body.innerHTML = Array.from({ length: d.pages || 1 }, (_, n) => n + 1).map((p) =>
+      `<div class="rpage${p === e.page ? " hit" : ""}"><span class="rpn">Page ${p}${p === e.page ? ", quote highlighted" : ""}</span><img loading="lazy" src="${pageUrl(d.id, p, p === e.page ? e.quote : "", f.status, false)}" alt="${esc(e.file)} page ${p}" /></div>`).join("");
+  } else {
+    try {
+      const data = await (await fetch(`/api/doc?doc=${encodeURIComponent(d.id)}`)).json();
+      if (data.kind === "csv") {
+        const [hd, ...rows] = data.rows;
+        let hit = rows.findIndex((r) => q && r.join(",").includes(q.slice(0, 40)));
+        if (hit < 0 && e.page) hit = e.page - 2;
+        body.innerHTML = `<div class="tablewrap rcsv full"><table><thead><tr>${hd.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r, j) => `<tr${j === hit ? ' class="hitrow"' : ""}>${r.map((c) => `<td title="${esc(c)}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      } else {
+        let html = esc(data.text);
+        if (q && data.text.includes(q)) html = html.replace(esc(q), `<mark class="rhit">${esc(q)}</mark>`);
+        body.innerHTML = `<pre class="rtext full">${html}</pre>`;
+      }
+    } catch (_) { body.innerHTML = `<div class="rsrc-empty">Could not load ${esc(e.file)}.</div>`; return; }
+  }
+  host.querySelector(".rpage.hit, .hitrow, .rhit")?.scrollIntoView({ block: "center" });
 }
 async function reopenReview(key) {
   const f = QUEUE.find((x) => x.key === key); if (!f) return;
@@ -1811,7 +1896,7 @@ function renderSetup() {
       <span class="ext ${ext}">${ext.toUpperCase()}</span><span class="lname">${esc(d.label)}<span class="lfile">${esc(d.file)}</span></span>
       <span class="lmeta">${d.error ? `<span style="color:var(--red)">${esc(d.error)}</span>` : d.kind === "pdf" ? d.pages + " pages" : d.kind === "csv" ? d.rows + " rows" : "text"}</span>
       ${d.uploaded && d.kind === "pdf" && !d.error ? `<button type="button" class="btn sm" onclick="event.preventDefault();checkLibraryPdf('${esc(d.file)}')">Check against spec</button>` : ""}
-      <button type="button" class="linkbtn" onclick="event.preventDefault();openDoc('${d.id}')">Open</button></label>`;
+      <button type="button" class="linkbtn" onclick="event.preventDefault();libOpen('${d.id}')">Open</button></label>`;
   };
   host.innerHTML = `
     <div class="setup-h"><h1>Start a review</h1><p>Choose the documents for this package from the library, set the dates, and run the agents.</p></div>
@@ -1845,7 +1930,7 @@ function renderSetup() {
 }
 function toggleDoc(id, on) { const s = new Set(wsDocs()); on ? s.add(id) : s.delete(id); WS.docs = [...s]; saveWS(); renderSetup(); }
 function groupSel(ids, on) { const s = new Set(wsDocs()); ids.forEach((id) => on ? s.add(id) : s.delete(id)); WS.docs = [...s]; saveWS(); renderSetup(); }
-function openDoc(id) { document.querySelector(`[data-open='${JSON.stringify([id])}']`)?.click(); }
+function libOpen(id) { openDoc(id); }
 async function uploadLibrary(files) {
   if (!files || !files.length) return;
   const fd = new FormData(); [...files].forEach((f) => fd.append("files", f));
