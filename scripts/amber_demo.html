@@ -144,6 +144,15 @@
   .fchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 7px; padding: 2px 8px 2px 3px; font-size: .78rem; background: #fff; cursor: pointer; color: var(--ink); }
   .fchip:hover { background: var(--hover); }
 
+  .whatif { display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 16px; }
+  .whatif .wi-lbl { font-size: .66rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #6b7280); white-space: nowrap; }
+  .whatif input[type=range] { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
+  .whatif .wi-num { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .whatif .wi-num input { width: 58px; border: 0; padding: 5px 6px; font: inherit; font-variant-numeric: tabular-nums; text-align: right; outline: none; }
+  .whatif .wi-num span { padding: 5px 8px; background: var(--line2); font-size: .8rem; color: var(--muted, #6b7280); }
+  .whatif .wi-num:focus-within { border-color: var(--accent); }
+  .whatif .wi-scale { font-size: .72rem; color: var(--muted, #6b7280); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .whatif.busy { opacity: .55; pointer-events: none; }
   .say { display: none; border: 1px solid var(--accent-line); background: var(--accent-bg); padding: 11px 14px; border-radius: 10px; margin-bottom: 18px; font-size: .95rem; }
   .say::before { content: "Note"; display: inline-block; margin-right: 10px; font-size: .66rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: #fff; background: var(--accent); border-radius: 5px; padding: 2px 7px; vertical-align: 2px; }
   body.notes .say { display: block; }
@@ -825,13 +834,46 @@ function renderDelivery(step) {
     <td>${fmtDate(b.need_by)}</td><td>${b.arrival_earliest ? fmtDate(b.arrival_earliest) + " – " + fmtDate(b.arrival_latest) : "—"}</td>
     <td class="r">${lateCell(b.days_late)}</td><td>${pill(b.risk || "unknown")}</td><td class="small muted">${esc(b.action || "")}</td></tr>`).join("");
   const lateBids = bids.filter((b) => b.days_late > 0).length;
-  return `
+  return whatifBox() + `
     <div class="say">${worst ? `The <mark>${esc(worst.item_id)} could arrive ${worst.days_late} days after it is needed</mark>. ` : ""}${bids.length ? `Using the bids from agent 2, ${lateBids === bids.length ? "every switchgear bid would also be late" : `${lateBids} of ${bids.length} switchgear bids would be late`} if ordered Dec 10. ` : ""}${bids.length ? "" : "On its own it checks only the purchase orders. The switchgear has none yet because it is still out to bid; run agent 2 first to check each bid's delivery. "}Items with no lead time are flagged, not guessed.</div>
     <div class="sub-h" style="margin-top:0">Placed purchase orders</div>
     <div class="tablewrap"><table><thead><tr><th>Item</th><th>Needed by</th><th>Expected arrival</th><th class="r">Late by (worst)</th><th>Risk</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${bids.length ? `<div class="sub-h">Switchgear bids from agent 2, if ordered Dec 10</div>
     <div class="tablewrap"><table><thead><tr><th>Vendor</th><th>Needed by</th><th>Expected arrival</th><th class="r">Late by (worst)</th><th>Risk</th><th>Action</th></tr></thead><tbody>${bidRows}</tbody></table></div>` : ""}
     <div class="files"><span class="lbl">Sources</span>${fileChip("orders")}${fileChip("schedule")}</div>`;
+}
+
+// ---------- what-if: move every need-by date and milestone target ----------
+let WHATIF_BUSY = false;
+const fmtShift = (d) => d === 0 ? "0 days (as planned)" : `${Math.abs(d)} days ${d > 0 ? "later" : "earlier"}`;
+function whatifBox() {
+  const d = (STEPS.delivery && STEPS.delivery.whatif_days) || 0;
+  const sync = (v) => `document.getElementById('whatifNum').value = ${v}`;
+  return `<div class="whatif${WHATIF_BUSY ? " busy" : ""}" title="Moves every need-by date and milestone target, then runs agents 4 and 5 again through the MCP server (no AI model, $0). Project files are not changed.">
+    <span class="wi-lbl">Shift need-by dates</span>
+    <span class="wi-scale">−90</span>
+    <input type="range" id="whatif" aria-label="Shift need-by dates in days" min="-90" max="180" step="5" value="${d}"
+      oninput="${sync("this.value")}" onchange="runWhatif(+this.value)">
+    <span class="wi-scale">+180</span>
+    <label class="wi-num"><input type="number" id="whatifNum" aria-label="Days to shift" min="-90" max="180" step="1" value="${d}"
+      onchange="runWhatif(Math.max(-90, Math.min(180, Math.round(+this.value || 0))))"><span>days</span></label>
+    ${d ? `<button class="btn sm" onclick="runWhatif(0)">Reset</button>` : ""}
+  </div>`;
+}
+async function runWhatif(days) {
+  if (WHATIF_BUSY) return;
+  WHATIF_BUSY = true; render();
+  try {
+    const data = await post("/api/whatif", { shift_days: days, inputs: inputsFor("delivery") });
+    WHATIF_BUSY = false;
+    data.steps.forEach(setStep);
+    render(["delivery", "schedule"]);
+    const ms = data.steps[1].output.result.milestones || [];
+    toast(`Dates moved ${esc(fmtShift(data.shift_days))}: ` + ms.map((m) => `${esc(m.name)} ${Math.round((m.p_on_time ?? 0) * 100)}% on time`).join(", ") + ` (${(data.total_elapsed_ms / 1000).toFixed(1)} s).`);
+  } catch (e) {
+    WHATIF_BUSY = false; render();
+    toast(esc(e.message), "err", 9000);
+  }
 }
 
 // ---------- 5. schedule ----------
@@ -842,7 +884,8 @@ function renderSchedule(step) {
     <td>${fmtDate(m.target)}</td><td>${fmtDate(m.p50)}</td><td>${fmtDate(m.p90)}</td>
     <td class="r"><b style="color:${m.p_on_time < 0.5 ? "var(--red)" : "var(--green)"}">${Math.round((m.p_on_time ?? 0) * 100)}%</b></td>
     <td>${(m.drivers || []).map((d) => esc(d.item_id)).join(", ") || "—"}</td></tr>`).join("");
-  return `
+  const wi = step.whatif_days ? `<div class="muted small" style="margin-bottom:10px">What-if: milestone targets moved ${esc(fmtShift(step.whatif_days))} (slider in agent 4).</div>` : "";
+  return wi + `
     <div class="say">${worst ? `<mark>${esc(worst.name)}: ${Math.round(worst.p_on_time * 100)}% chance of hitting ${fmtDate(worst.target)}</mark>${worst.days_late_p50 > 0 ? `, likely ${worst.days_late_p50} days late` : ""}. ` : ""}${usedIt("schedule", "delivery") ? "It takes the arrival windows from agent 4" : "On its own it assumes every item arrives on its planned date. Run agent 4 first to feed in the real arrival windows"}, runs the schedule 500 times, and names the item driving any delay.</div>
     <div class="tablewrap"><table><thead><tr><th>Milestone</th><th>Target</th><th>Likely (P50)</th><th>Worst (P90)</th><th class="r">On-time chance</th><th>Driven by</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="files"><span class="lbl">Sources</span>${fileChip("activities")}</div>`;

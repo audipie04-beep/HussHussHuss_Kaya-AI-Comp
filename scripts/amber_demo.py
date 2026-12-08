@@ -17,7 +17,9 @@ import io
 import json
 import os
 import sys
+import tempfile
 import time
+from datetime import date, timedelta
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -461,6 +463,56 @@ async def api_run_demo(request: Request) -> JSONResponse:
     return JSONResponse({"total_elapsed_ms": round((time.perf_counter() - t0) * 1000), "steps": steps})
 
 
+# What-if: move every need-by date and milestone target by N days, then run delivery risk and the schedule
+# simulator again. Both use no AI model, so this is instant and free. The shifted files are temporary copies;
+# the project's own files are never changed.
+WHATIF_RANGE = (-90, 180)
+
+
+def _shift_csv(src: Path, dst: Path, column: str, days: int) -> None:
+    rows = list(csv.DictReader(src.open(newline="", encoding="utf-8")))
+    for row in rows:
+        if (row.get(column) or "").strip():
+            row[column] = (date.fromisoformat(row[column].strip()) + timedelta(days=days)).isoformat()
+    with dst.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+async def api_whatif(request: Request) -> JSONResponse:
+    """Shift need-by dates and milestone targets by `shift_days`, then run delivery risk and the schedule
+    simulator on the page's outputs (delivery uses the bids if agent 2 has run)."""
+    body = await _body(request)
+    try:
+        days = int(body.get("shift_days", 0))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "shift_days must be a whole number"}, status_code=400)
+    days = max(WHATIF_RANGE[0], min(WHATIF_RANGE[1], days))
+    inputs = _inputs(body)
+    with tempfile.TemporaryDirectory(prefix="amber_whatif_") as tmp:
+        sched, acts = Path(tmp) / "schedule.csv", Path(tmp) / "activities.csv"
+        _shift_csv(ROOT / BASE_ARGS["delivery"]["schedule_path"], sched, "need_by_date", days)
+        _shift_csv(ROOT / BASE_ARGS["schedule"]["activities_path"], acts, "milestone_target", days)
+        t0 = time.perf_counter()
+        steps = []
+        async with _session() as session:
+            for key, path_arg, path in (("delivery", "schedule_path", sched), ("schedule", "activities_path", acts)):
+                args, shown = _wire(key, inputs)
+                args[path_arg] = shown[path_arg] = str(path)
+                if key == "schedule" and steps:  # the schedule uses the shifted delivery result just made
+                    args["delivery_outputs"] = [steps[0]["output"]]
+                    shown["delivery_outputs"] = [_ref("delivery", steps[0]["output"])]
+                s0 = time.perf_counter()
+                data = _extract_json(await session.call_tool(TOOLS[key], args))
+                if "error" in data:
+                    return JSONResponse({"error": f"{NAMES[key]} failed: {str(data['error'])[:300]}"}, status_code=502)
+                used = _used(key, {**inputs, "delivery": steps[0]["output"]} if steps else inputs)
+                steps.append({"key": key, "tool": TOOLS[key], "arguments": shown, "output": data, "saved": False,
+                              "elapsed_ms": round((time.perf_counter() - s0) * 1000), "used": used, "whatif_days": days})
+    return JSONResponse({"shift_days": days, "total_elapsed_ms": round((time.perf_counter() - t0) * 1000), "steps": steps})
+
+
 # Links between agents that the page can cut. Cutting re-runs the downstream agent without that one input.
 LINKS = {
     "spec_bids": ("spec", "leveler"),
@@ -505,6 +557,7 @@ app = Starlette(
         Route("/api/run-agent", api_run_agent, methods=["POST"]),
         Route("/api/run-demo", api_run_demo, methods=["POST"]),
         Route("/api/ripple", api_ripple, methods=["POST"]),
+        Route("/api/whatif", api_whatif, methods=["POST"]),
     ]
 )
 
