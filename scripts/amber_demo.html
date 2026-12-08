@@ -612,6 +612,7 @@
   @media (max-width: 1000px) { .rgrid { grid-template-columns: 1fr; } .rsrc { position: static; } }
   /* production tiles: sentence case labels */
   .otile .k { text-transform: none; letter-spacing: 0; font-size: .8rem; font-weight: 500; color: var(--ink2); }
+  .utile .k { text-transform: none; letter-spacing: 0; font-size: .8rem; font-weight: 500; color: var(--ink2); }
   @media (max-width: 1000px) { .setup-grid { grid-template-columns: 1fr; } .setup-side { order: -1; position: sticky; top: 68px; z-index: 5; max-height: 55vh; box-shadow: var(--shadow-lg); } }
 
   /* theme toggle icons */
@@ -729,7 +730,7 @@
 <div class="charttip" id="chartTip" role="tooltip" hidden></div>
 <div class="scrim" id="usageScrim"></div>
 <section class="drawer" id="usageDrawer" role="dialog" aria-modal="true" aria-labelledby="usageTitle" aria-hidden="true">
-  <div class="drawer-h"><b id="usageTitle">Tokens and cost</b><span class="muted small">every agent, and the whole system</span><div class="grow"></div><button class="x" id="usageClose" aria-label="Close usage panel">×</button></div>
+  <div class="drawer-h"><b id="usageTitle">Tokens and cost</b><div class="grow"></div><button class="x" id="usageClose" aria-label="Close usage panel">×</button></div>
   <div class="drawer-b" id="usageBody"></div>
 </section>
 <div class="layout">
@@ -1105,7 +1106,7 @@ function renderKpis() {
 // ============ agent cards ============
 function usesRow(k) {
   const deps = AGENTS[k].deps, step = STEPS[k];
-  if (!deps.length) return `<div class="uses">Works from the input documents only</div>`;
+  if (!deps.length) return `<div class="uses demo-only">Works from the input documents only</div>`;
   const chip = (d, cls, mark, tip) => `<span class="dep ${cls}" title="${esc(tip)}">${mark}${AGENTS[d].n} · ${AGENTS[d].short}</span>`;
   const pass = (d) => PASSES[d + ">" + k] || "";
   if (!step) {
@@ -1185,7 +1186,7 @@ function card(k, body) {
   if (st === "stale") banners += `<div class="banner stale"><span><b>Outdated.</b> ${esc(staleWhy(k))}</span><div class="grow"></div><button class="btn sm warn" onclick="runOne('${k}', '${a.llm && !step.saved ? "live" : "saved"}')">Update</button></div>`;
   if (step?.warning) banners += `<div class="banner stale"><span>${esc(step.warning)}</span></div>`;
   return `<section class="panel step s-${st}" id="step-${k}">
-    <div class="step-h"><div class="n">${a.n}</div><div style="min-width:0"><h2>${a.name} ${badge}</h2><div class="what">${a.what}</div>${usesRow(k)}</div><div class="grow"></div>${actions(k)}</div>
+    <div class="step-h"><div class="n">${a.n}</div><div style="min-width:0"><h2>${a.name} ${badge}</h2><div class="what demo-only">${a.what}</div>${usesRow(k)}</div><div class="grow"></div>${actions(k)}</div>
     <div class="step-b">${banners}${step ? body : placeholder(k)}</div>${step ? footer(step) : ""}</section>`;
 }
 
@@ -1662,12 +1663,12 @@ function renderOps() {
   const openCount = () => allF.filter((f) => (f.needs_human || f.status !== "complies") && !REVIEWS[fkey(f)]).length;
   const tile = (k, v, s, cls = "") => `<div class="otile ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
   const tiles = `<div class="otiles">
-    ${tile("MCP tools", TOOL_COUNT == null ? "—" : `${TOOL_COUNT}`, TOOL_COUNT == null ? "connecting" : "online over stdio", TOOL_COUNT ? "ok" : "")}
+    ${tile("MCP tools", TOOL_COUNT == null ? "—" : `${TOOL_COUNT}`, TOOL_COUNT == null ? "connecting" : "online", TOOL_COUNT ? "ok" : "")}
     ${tile("Results run", `${rows.length}<span class="of">/ ${KEYS.length}</span>`, rows.length ? `${rows.filter((r) => STEPS[r.k].saved).length} loaded from saved runs` : "nothing run yet")}
     ${tile("Open reviews", rows.length ? `${openCount()}` : "—", rows.length ? `${humans} of ${rows.length} results sent to a person` : "run the agents", openCount() ? "warn" : "ok")}
     ${tile("Quotes verified", evAll ? `${Math.round((evOk / evAll) * 100)}%` : "—", evAll ? `${evOk.toLocaleString()} of ${evAll.toLocaleString()} found in their source` : "no evidence yet", evAll && evOk === evAll ? "ok" : "")}
-    ${tile("AI cost", rows.length ? `${est ? "≈ " : ""}${fmtUsd(cost)}` : "—", rows.length ? "results on the page" : "Gemini, agents 1, 2, 7")}
-    ${tile("Run time", rows.length ? `${secs < 1 ? secs.toFixed(2) : secs.toFixed(1)} s` : "—", rows.length ? "sum over the results" : "per result in each card")}
+    ${tile("AI cost", rows.length ? `${est ? "≈ " : ""}${fmtUsd(cost)}` : "—", est ? "includes estimates" : "")}
+    ${tile("Run time", rows.length ? `${secs < 1 ? secs.toFixed(2) : secs.toFixed(1)} s` : "—", "")}
   </div>`;
   if (!rows.length) {
     host.innerHTML = tiles + `<div class="panel oempty">Run the agents to see findings, confidence and the review queue.</div>`;
@@ -1718,7 +1719,7 @@ function renderOps() {
   const agentsIn = [...new Set(all.map((f) => f.k))];
   const queueHtml = `
     <div class="panel oqueue" id="reviewQueue">
-      <div class="och"><div><b>Review queue</b><div class="small muted">Every deviation and open question the agents found, most serious first. Decisions are saved on the server with who and when.</div></div>
+      <div class="och"><div><b>Review queue</b></div>
         <a class="btn sm" href="/api/reviews.csv" download>Export review log</a></div>
       <div class="qbar">
         <div class="seg">${seg("open", "Open", nOpen)}${seg("reviewed", "Reviewed", all.length - nOpen)}${seg("all", "All", all.length)}</div>
@@ -1738,12 +1739,12 @@ function renderOps() {
   host.innerHTML = tiles + `
     <div class="ocharts">
       <div class="panel ochart">
-        <div class="och"><div><b>Findings by agent</b><div class="small muted">Share of each agent's findings by status; total at the right</div></div>
+        <div class="och"><div><b>Findings by agent</b></div>
           <button class="linkbtn" onclick="opsTable.findings=!opsTable.findings;renderOps()">${opsTable.findings ? "Show chart" : "Show as table"}</button></div>
         ${opsTable.findings ? fTable : legend + `<div class="obars">${fBars}</div>`}
       </div>
       <div class="panel ochart">
-        <div class="och"><div><b>Lowest confidence by agent</b><div class="small muted">Below the 70% line, the result goes to a person</div></div></div>
+        <div class="och"><div><b>Lowest confidence by agent</b></div></div>
         <div class="obars">${cBars}</div>
         <div class="oaxis"><span>0%</span><span style="left:70%">70%</span><span style="left:100%">100%</span></div>
       </div>
@@ -2071,21 +2072,21 @@ function renderUsage() {
       <td class="r">${u.saved ? `<span class="muted" title="Loading a saved run makes no model call">$0 now</span>` : fmtUsd(u.cost)}</td></tr>`).join("");
   $("#usageBody").innerHTML = `
     <div class="utiles">
-      <div class="utile"><div class="k">Whole system</div><div class="v">${anyEst ? "about " : ""}${fmtUsd(total)}</div><div class="s">AI cost of the ${done.length} result(s) on the page${anyEst ? `, ${costs.filter((c) => c.estimate).length} estimated` : ""}${costs.some((c) => c.text === "not recorded") ? `, ${costs.filter((c) => c.text === "not recorded").length} not recorded` : ""}</div></div>
-      <div class="utile"><div class="k">Tokens on the page</div><div class="v">${tin + tout || !untok ? fmtTok(tin + tout) : "not recorded"}</div><div class="s">${fmtTok(tin)} in · ${fmtTok(tout)} out${untok ? ` · ${untok} run(s) not recorded` : ""}</div></div>
-      <div class="utile"><div class="k">Spent this session</div><div class="v">${fmtUsd(ses.cost)}</div><div class="s">${ses.calls} live AI run(s) from this page</div></div>
-      <div class="utile"><div class="k">Session tokens</div><div class="v">${fmtTok(ses.tin + ses.tout)}</div><div class="s">${fmtTok(ses.tin)} in · ${fmtTok(ses.tout)} out</div></div>
+      <div class="utile"><div class="k">Whole system</div><div class="v">${anyEst ? "about " : ""}${fmtUsd(total)}</div><div class="s">${done.length} results${anyEst ? `, ${costs.filter((c) => c.estimate).length} estimated` : ""}${costs.some((c) => c.text === "not recorded") ? `, ${costs.filter((c) => c.text === "not recorded").length} not recorded` : ""}</div></div>
+      <div class="utile"><div class="k">Tokens on the page</div><div class="v">${tin + tout || !untok ? fmtTok(tin + tout) : "not recorded"}</div><div class="s">${fmtTok(tin)} in, ${fmtTok(tout)} out</div></div>
+      <div class="utile"><div class="k">Spent this session</div><div class="v">${fmtUsd(ses.cost)}</div><div class="s">${ses.calls} live AI run${ses.calls === 1 ? "" : "s"}</div></div>
+      <div class="utile"><div class="k">Session tokens</div><div class="v">${fmtTok(ses.tin + ses.tout)}</div><div class="s">${fmtTok(ses.tin)} in, ${fmtTok(ses.tout)} out</div></div>
     </div>
     <div>
-      <div class="uh">By agent (the results on the page now)</div>
+      <div class="uh">By agent</div>
       <div class="uwrap"><table class="utable"><thead><tr><th>Agent</th><th>Model</th><th>Source</th><th class="r">Input tokens</th><th class="r">Output tokens</th><th class="r">Cost</th><th class="r">Time</th></tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr><td colspan="3">Whole system</td><td class="r">${fmtTok(tin)}</td><td class="r">${fmtTok(tout)}</td><td class="r">${anyEst ? "about " : ""}${fmtUsd(total)}</td><td></td></tr></tfoot>
       </table></div>
-      <p class="muted small" style="margin:8px 0 0">Costs are what each run would cost at the model's published paid-tier price per token (Gemini 2.5 Flash: $0.30 per million input tokens, $2.50 per million output tokens, thinking tokens included); our free-tier runs were billed $0. Agents 3 to 6, 8 and 9 use no AI model, so they cost $0. AI runs saved before 8 Dec have no token record${anyEst ? "; their cost is an estimate from later runs of the same documents" : ""}.</p>
+      <p class="muted small" style="margin:8px 0 0">Priced at the model's published per-token rate. AI runs saved before 8 Dec have no token record${anyEst ? "; their cost is estimated" : ""}.</p>
     </div>
     <div>
-      <div class="uh">Every run this session</div>
+      <div class="uh">Runs this session</div>
       ${USAGE_LOG.length ? `<div class="uwrap"><table class="utable"><thead><tr><th>Time</th><th>Agent</th><th>How</th><th class="r">Input tokens</th><th class="r">Output tokens</th><th class="r">Spent</th></tr></thead><tbody>${log}</tbody></table></div>` : `<div class="muted small">No runs yet. Press Run all agents, or run any agent.</div>`}
     </div>`;
 }
