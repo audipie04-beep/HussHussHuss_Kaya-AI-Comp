@@ -1,6 +1,6 @@
 # HussHussHuss: Kaya AI Grand Challenge (Track 03, Vertical Agents)
 
-Seven procurement specialist agents that Kaya's agent Amber can call over MCP. Each one does one job and works on its own from project documents. It also takes the other agents' outputs when they exist, so together they check a whole equipment package: the spec, the bids, lead times, delivery, the schedule, supplier questions and alternatives.
+Nine procurement specialist agents that Kaya's agent Amber can call over MCP. Each one does one job and works on its own from project documents. It also takes the other agents' outputs when they exist, so together they check a whole equipment package: the spec, the bids, lead times, delivery, the schedule, supplier questions and alternatives.
 
 Every answer is JSON in one shared format (`shared/schemas.py`). It cites the exact document, page (or CSV line) and quote it came from, and the quote is checked against the document. Every answer has a confidence score and goes to a person when the agent is not sure. No agent invents vendors, products, model numbers or sources.
 
@@ -15,6 +15,8 @@ Every answer is JSON in one shared format (`shared/schemas.py`). It cites the ex
 | 5 | Schedule impact (`simulate_schedule_impact`) | Critical path plus Monte Carlo: the chance each milestone is on time, and the item driving any delay | project activities | arrival windows from 4 | none |
 | 6 | Clarification drafter (`draft_clarifications`) | Turns missing, unclear and contradictory items into supplier emails for the buyer to approve | findings from other agents (live or saved JSON) | findings from 1, 2 and 4 | none |
 | 7 | Product discovery (`discover_alternatives`) | Finds real equivalent products in a local datasheet catalog and runs agent 1 on each one | spec PDF, catalog PDFs | the failed vendor from 1, lateness and need-by date from 4 | Gemini 2.5 Flash (through agent 1) |
+| 8 | Post-award auditor (`audit_post_award`) | After award: checks the order acknowledgment and the invoice against the signed PO (terms left out, model swaps, surcharges, slips, warranty cuts, billed but not received, charges not on the PO) and says approve, hold or dispute payment | PO, order acknowledgment, delivery receipt, invoice | spec outputs for two submittal revisions | none |
+| 9 | Vendor trust scorecard (`score_vendors`) | Scores each supplier 0-100 from the buyer's past orders (late deliveries, open orders past due, price creep beyond approved changes, spec issues) and warns about a risky pick | past purchase orders (CSV) | the pick from 2 | none |
 
 `run_procurement_chain` runs them all in order, each output feeding the next, and returns a one-page decision memo with a linked audit trail. Cost and time per run: see [Model and cost](#model-and-cost).
 
@@ -57,6 +59,8 @@ The demo dashboard shows the same thing live: cut a link and the downstream agen
 | 5 Schedule impact | 2 schedules with answers worked out by hand by someone who hadn't read the code | 35/35 checks |
 | 6 Clarification drafter | Blind: a 2500 kVA transformer, 3 fictional vendors, 14 findings from the spec checker and bid leveler (`data/drafter_eval/`) | 17/20 checks: every spec gap asked to the right vendor, blocking question first, a duplicate asked once, nothing on compliant items, nothing sent. The 3 misses are bid-only issues (freight, lead time, quote validity): the test's bid output had an empty question list, and the drafter takes the bid leveler's own question list as final. If the bid leveler leaves an issue out of its list, the drafter does not ask about it. (The test's script printed 15/20; 3 of its checks were scored wrong, checked by hand) |
 | 7 Product discovery | Blind: its saved case 5 run against the same answer keys for the two real datasheets it checked | both verdicts right ("needs review", so no full match); 16/21 requirements agree. It said "complies" in 3 places the key says "unclear", and missed the applicable-standards requirement |
+| 8 Post-award auditor | Synthetic sample documents (`data/post_award/`) and 11 unit tests, written with the agent | The clean set is approved with nothing flagged; the sneaky set is disputed with all 10 planted problems found (11 flags: the surcharge also changes the total). **No blind test yet**, so treat this as a check that the rules work, not a measured accuracy |
+| 9 Vendor trust scorecard | Simulated order history (`data/vendor_history/`) and 6 unit tests, written with the agent | Arithmetic and tiers as designed. **No blind test, and no real history**; the weights are the team's choice |
 
 Every quote in every output is checked against its document; one that can't be found is flagged for a person, never passed off as true.
 
@@ -156,7 +160,7 @@ python mcp_server.py                              # stdio, for Amber / Claude De
 python mcp_server.py --transport streamable-http  # HTTP
 ```
 
-Tools: `check_spec_compliance`, `level_bids`, `check_delivery_risk`, `discover_alternatives`, `draft_clarifications`, `predict_lead_time`, `simulate_schedule_impact`, and `run_procurement_chain` (all of them in order, each output feeding the next). Every tool returns the shared JSON format.
+Tools: `check_spec_compliance`, `level_bids`, `check_delivery_risk`, `discover_alternatives`, `draft_clarifications`, `predict_lead_time`, `simulate_schedule_impact`, `audit_post_award`, `score_vendors`, and `run_procurement_chain` (all of them in order, each output feeding the next). Every tool returns the shared JSON format.
 
 ## Lead time predictor and schedule simulator accuracy
 
@@ -229,6 +233,8 @@ Only public documents or files we wrote ourselves; no confidential client data.
 - `data/spec/spec.pdf` and `data/datasheets/vendor_a.pdf` to `vendor_c.pdf`: written by us (synthetic, modeled on CSI MasterFormat Section 26 23 00), generated by `agents/spec_compliance/tests/generate_sample_pdfs.py`.
 - `data/datasheets/real/`: public manufacturer documents (Siemens Type WL, ABB ReliaGear LV SG), with links in `SOURCES.md`. Product discovery searches these.
 - `data/delivery_eval/case_01/`: a blind delivery risk case (fictional items and orders) with a hand-worked answer key, by the same independent assistant; score it with `python data/delivery_eval/score.py data/delivery_eval/case_01`.
+- `data/post_award/`: synthetic post-award documents (a clean set and a set with planted problems) for fictional Vendor C after it wins bid case 5. See its README.
+- `data/vendor_history/past_orders.csv`: **simulated** past orders for the fictional bidders, to demonstrate the scorecard. Not real vendor records.
 - `data/drafter_eval/case_01/`: a blind clarification drafter case (fictional transformer bids) and its answer key, by an independent assistant that had not seen the drafter's code; `python data/drafter_eval/case_01/score.py`.
 - `data/spec/eval/cases.json`: answer keys for the spec compliance agent on all five datasheets above, labeled from the documents by the same independent assistant. See its README.
 - `data/demo/`: real outputs of our agents saved for the demo page (not edited), and the demo's purchase orders. See its README.
@@ -248,6 +254,8 @@ Every output reports its `model`, `time_seconds` and `cost_usd`. `cost_usd` is w
 | Delivery risk | none | under 0.1 s | $0 |
 | Schedule impact | none | about 0.2 s at 500 simulations, 1.5 s at 5,000 | $0 |
 | Clarification drafter | none | under 1 s | $0 |
+| Post-award auditor | none | under 0.1 s | $0 |
+| Vendor trust scorecard | none | under 0.1 s | $0 |
 | Full chain (`run_procurement_chain`) | as above | about the sum of the agents it calls; the spec checks dominate | about the sum of the AI agents |
 
 Times depend on the model provider's response time, so treat them as rough.
@@ -258,7 +266,7 @@ Times depend on the model provider's response time, so treat them as rough.
 
 Some customers can't send drawings, specs or bids to a cloud AI service. There are two parts to this:
 
-- **The four agents without AI** (lead time, delivery risk, schedule impact, clarification drafter) never call a model. They only read local files, so no data leaves the machine they run on.
+- **The six agents without AI** (lead time, delivery risk, schedule impact, clarification drafter, post-award auditor, vendor scorecard) never call a model. They only read local files, so no data leaves the machine they run on.
 - **The three AI agents** (spec compliance, bid leveler, product discovery) can use an open-weight model on a server the customer controls instead of Gemini. Run [Ollama](https://ollama.com) on that server, then set:
 
   ```

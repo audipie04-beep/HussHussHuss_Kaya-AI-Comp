@@ -1,0 +1,15 @@
+SYNTHETIC SAMPLE DOCUMENT, written by team HussHussHuss for testing. Company and model names are fictional.
+It follows the award of bid case 5 (data/bids/case_05/vendor_c.txt) to Vendor C.
+
+ORDER ACKNOWLEDGMENT - MERIDIAN SWITCHGEAR
+Vendor: Meridian Switchgear (V-C)
+PO Number: PO-2026-0481
+Acknowledged: 2026-12-18
+Model Number: MRD-480-2000-AL
+Ship Date: 2027-08-20
+Lead Time: 34 to 36 weeks after approved drawings
+Incoterms: FOB Factory (freight extra)
+Warranty: 1 year standard
+Payment Terms: 50% with order, balance net 30 days
+Copper Surcharge: $6,646.50
+Total Price: $201,946.50

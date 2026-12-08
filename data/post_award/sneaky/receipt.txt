@@ -1,0 +1,10 @@
+SYNTHETIC SAMPLE DOCUMENT, written by team HussHussHuss for testing. Company and model names are fictional.
+It follows the award of bid case 5 (data/bids/case_05/vendor_c.txt) to Vendor C.
+
+DELIVERY RECEIPT - PROJECT ALPHA SITE
+PO Number: PO-2026-0481
+Vendor: Meridian Switchgear (V-C)
+Received: 2027-08-27 (switchgear only; startup not yet performed)
+
+Item           Description                                       Qty   Unit price     Amount
+SWGR-480V-01   480Y/277V 2000A switchgear lineup, copper main bus  1     $189,900.00    $189,900.00

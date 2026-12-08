@@ -16,6 +16,7 @@ import csv
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -24,6 +25,7 @@ from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pymupdf
 import uvicorn
@@ -32,7 +34,8 @@ from mcp.client.stdio import stdio_client
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -69,9 +72,18 @@ DOCS: list[dict[str, str]] = [
     {"id": "market", "group": "Market data", "label": "Lead-time sources", "path": "data/lead_times/market.csv"},
     {"id": "cat_siemens", "group": "Alternatives catalog", "label": "Siemens WL datasheet", "path": "data/datasheets/real/siemens_wl.pdf"},
     {"id": "cat_abb", "group": "Alternatives catalog", "label": "ABB ReliaGear datasheet", "path": "data/datasheets/real/abb_reliagear_lv_sg.pdf"},
+    {"id": "pa_po", "group": "Post-award & history", "label": "Purchase order (PO)", "path": "data/post_award/clean/po.txt"},
+    {"id": "pa_oa", "group": "Post-award & history", "label": "Order acknowledgment", "path": "data/post_award/sneaky/oa.txt"},
+    {"id": "pa_rc", "group": "Post-award & history", "label": "Delivery receipt", "path": "data/post_award/sneaky/receipt.txt"},
+    {"id": "pa_inv", "group": "Post-award & history", "label": "Supplier invoice", "path": "data/post_award/sneaky/invoice.txt"},
+    {"id": "vendor_hist", "group": "Post-award & history", "label": "Past vendor orders (simulated)", "path": "data/vendor_history/past_orders.csv"},
 ]
 DOC_BY_ID = {d["id"]: d for d in DOCS}
 DOC_BY_FILE = {Path(d["path"]).name: d for d in DOCS}
+UPLOADED_DOCS: dict[str, Path] = {}
+UPLOADED_BY_FILE: dict[str, str] = {}
+UPLOAD_DIR = ROOT / "output" / "uploads"
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB safety cap
 
 STATUS_COLORS = {
     "deviates": (0.86, 0.15, 0.15),
@@ -112,6 +124,8 @@ SPEC_LIVE_ARGS = {
 # ---------- documents ----------
 
 def _doc_path(doc_id: str) -> Path:
+    if doc_id in UPLOADED_DOCS:
+        return UPLOADED_DOCS[doc_id]
     doc = DOC_BY_ID.get(doc_id)
     if not doc:
         raise KeyError(doc_id)
@@ -182,8 +196,12 @@ async def api_page(request: Request) -> Response:
     """PNG of one PDF page. Optional quote/status highlight it; crop=1 cuts to the quoted lines."""
     q = request.query_params
     doc_id = q.get("doc", "")
-    if doc_id not in DOC_BY_ID and q.get("file") in DOC_BY_FILE:
-        doc_id = DOC_BY_FILE[q["file"]]["id"]
+    if doc_id not in DOC_BY_ID and doc_id not in UPLOADED_DOCS:
+        fname = q.get("file", "")
+        if fname in UPLOADED_BY_FILE:
+            doc_id = UPLOADED_BY_FILE[fname]
+        elif fname in DOC_BY_FILE:
+            doc_id = DOC_BY_FILE[fname]["id"]
     try:
         png, found = _render(doc_id, int(q.get("page", "1")), q.get("quote", ""), q.get("status", ""), q.get("crop") == "1")
     except (KeyError, IndexError, ValueError):
@@ -201,10 +219,12 @@ TOOLS = {
     "schedule": "simulate_schedule_impact",
     "drafts": "draft_clarifications",
     "discovery": "discover_alternatives",
+    "post_award": "audit_post_award",
+    "scorecard": "score_vendors",
 }
 NAMES = {"spec": "Spec compliance", "leveler": "Bid leveler", "lead_time": "Lead-time predictor",
          "delivery": "Delivery risk", "schedule": "Schedule impact", "drafts": "Clarification drafter",
-         "discovery": "Product discovery"}
+         "discovery": "Product discovery", "post_award": "Post-award auditor", "scorecard": "Seller scorecard"}
 # Which agents' outputs each agent can use. All of them are optional: as Kaya's brief asks, every agent
 # also works on its own from its own documents. When these outputs exist, the agent uses them.
 USES: dict[str, list[str]] = {
@@ -215,6 +235,8 @@ USES: dict[str, list[str]] = {
     "schedule": ["delivery"],
     "drafts": ["spec", "leveler", "delivery"],
     "discovery": ["spec", "delivery"],
+    "post_award": [],
+    "scorecard": ["leveler"],
 }
 ORDER = list(TOOLS)
 LLM_AGENTS = ("spec", "leveler", "discovery")  # these call Gemini; the page can load saved real runs of them
@@ -248,6 +270,18 @@ BASE_ARGS: dict[str, dict[str, Any]] = {
         "spec_path": "data/spec/spec.pdf",
         "catalog_dir": "data/datasheets/real",
         "order_date": "2026-12-10",
+    },
+    "post_award": {
+        "item_id": "SWGR-480V-01",
+        "po_path": "data/post_award/clean/po.txt",
+        "acknowledgment_path": "data/post_award/sneaky/oa.txt",
+        "receipt_path": "data/post_award/sneaky/receipt.txt",
+        "invoice_path": "data/post_award/sneaky/invoice.txt",
+    },
+    "scorecard": {
+        "item_id": "SWGR-480V-01",
+        "history_path": "data/vendor_history/past_orders.csv",
+        "as_of": "2026-12-06",
     },
 }
 BID_CASE = ROOT / "data" / "bids" / "case_05" / "input.json"
@@ -333,6 +367,10 @@ def _wire(key: str, inputs: dict[str, Any], cut: str | None = None) -> tuple[dic
         shown = json.loads(json.dumps(args))
     elif key == "spec":
         args, shown = dict(SPEC_LIVE_ARGS), dict(SPEC_LIVE_ARGS)
+    elif key == "scorecard":
+        if "leveler" in use:
+            args["bid_leveler_output"] = use["leveler"]
+            shown["bid_leveler_output"] = _ref("leveler", use["leveler"])
     return args, shown
 
 
@@ -435,6 +473,26 @@ async def api_run_agent(request: Request) -> JSONResponse:
             return JSONResponse({"step": _saved_step(key, inputs)})
         except FileNotFoundError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
+    # Allow toggling Clean vs. Sneaky sample docs on Agent 8 (post_award).
+    if key == "post_award" and body.get("case") in ("clean", "sneaky"):
+        case_dir = body["case"]
+        custom_args = {
+            "item_id": "SWGR-480V-01",
+            "po_path": "data/post_award/clean/po.txt",
+            "acknowledgment_path": f"data/post_award/{case_dir}/oa.txt",
+            "receipt_path": f"data/post_award/{case_dir}/receipt.txt",
+            "invoice_path": f"data/post_award/{case_dir}/invoice.txt",
+        }
+        t0 = time.perf_counter()
+        async with _session() as session:
+            data = _extract_json(await session.call_tool(TOOLS[key], custom_args))
+        return JSONResponse({
+            "step": {
+                "key": key, "tool": TOOLS[key], "arguments": custom_args, "output": data,
+                "saved": False, "case": case_dir,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000), "used": {},
+            }
+        })
     step = await _live(key, inputs)
     return step if isinstance(step, JSONResponse) else JSONResponse({"step": step})
 
@@ -543,9 +601,98 @@ async def api_ripple(request: Request) -> JSONResponse:
     return step if isinstance(step, JSONResponse) else JSONResponse({"link": link, "without": step})
 
 
+def _save_upload(raw_name: str, data: bytes, run_dir: Path, prefix: str) -> tuple[Path, str]:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(raw_name or f"{prefix}.pdf").name)
+    if Path(safe).suffix.lower() not in (".pdf", ".txt", ".md"):
+        raise ValueError(f"Unsupported file type for {safe!r}; upload a .pdf or .txt file.")
+    if len(data) == 0:
+        raise ValueError(f"Uploaded file {safe!r} is empty.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError(f"Uploaded file {safe!r} exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
+    dest = run_dir / safe
+    dest.write_bytes(data)
+    doc_id = f"up_{run_dir.name}_{dest.stem}"
+    UPLOADED_DOCS[doc_id] = dest
+    UPLOADED_BY_FILE[safe] = doc_id
+    return dest, doc_id
+
+
+async def api_upload_spec(request: Request) -> JSONResponse:
+    """Fast live Spec Compliance check on user-uploaded PDF/TXT files via MCP."""
+    form = await request.form()
+    datasheet = form.get("datasheet")
+    if datasheet is None or not hasattr(datasheet, "read"):
+        return JSONResponse({"error": "Please attach a vendor datasheet (.pdf or .txt)."}, status_code=400)
+
+    run_tag = uuid4().hex[:8]
+    run_dir = UPLOAD_DIR / run_tag
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        ds_bytes = await datasheet.read()
+        ds_path, _ = _save_upload(getattr(datasheet, "filename", "datasheet.pdf"), ds_bytes, run_dir, "datasheet")
+
+        spec_file = form.get("spec")
+        if spec_file is not None and hasattr(spec_file, "read"):
+            sp_bytes = await spec_file.read()
+            if sp_bytes:
+                sp_path, _ = _save_upload(getattr(spec_file, "filename", "spec.pdf"), sp_bytes, run_dir, "spec")
+                spec_path_str = str(sp_path)
+            else:
+                spec_path_str = "data/spec/spec.pdf"
+        else:
+            spec_path_str = "data/spec/spec.pdf"
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    vendor_id = str(form.get("vendor_id") or "").strip() or ds_path.stem
+    item_id = str(form.get("item_id") or "").strip() or "SWGR-480V-01"
+    fast_mode = str(form.get("fast_mode", "true")).strip().lower() not in ("false", "0", "no")
+
+    proof_dir = ROOT / "output" / "proofs" / f"up_{run_tag}"
+    args = {
+        "item_id": item_id,
+        "vendor_id": vendor_id,
+        "spec_path": spec_path_str,
+        "product_paths": [str(ds_path)],
+        "two_pass": not fast_mode,
+        "enable_self_repair": True,
+        "highlight_dir": str(proof_dir),
+    }
+
+    async def _run_uploaded() -> dict[str, Any]:
+        t0 = time.perf_counter()
+        async with _session() as session:
+            data = _extract_json(await session.call_tool("check_spec_compliance", args))
+        proof_url = f"/proofs/up_{run_tag}/report.html" if (proof_dir / "report.html").exists() else None
+        return {
+            "key": "spec",
+            "tool": "check_spec_compliance",
+            "arguments": args,
+            "output": data,
+            "saved": False,
+            "uploaded": True,
+            "proof_url": proof_url,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000),
+            "used": {},
+        }
+
+    timeout = LIVE_TIMEOUTS.get("spec", LIVE_TIMEOUT_S)
+    try:
+        step = await asyncio.wait_for(_run_uploaded(), timeout=timeout)
+    except TimeoutError:
+        return JSONResponse({"error": f"Upload check timed out after {timeout} s."}, status_code=504)
+    if "error" in step["output"]:
+        return JSONResponse({"error": f"Spec compliance failed: {step['output']['error'][:300]}"}, status_code=502)
+    return JSONResponse({"step": step})
+
+
 async def index(request: Request) -> HTMLResponse:
     return HTMLResponse(PAGE_FILE.read_text(encoding="utf-8"))
 
+
+PROOFS_ROOT = ROOT / "output" / "proofs"
+PROOFS_ROOT.mkdir(parents=True, exist_ok=True)
 
 app = Starlette(
     routes=[
@@ -558,6 +705,8 @@ app = Starlette(
         Route("/api/run-demo", api_run_demo, methods=["POST"]),
         Route("/api/ripple", api_ripple, methods=["POST"]),
         Route("/api/whatif", api_whatif, methods=["POST"]),
+        Route("/api/upload-spec", api_upload_spec, methods=["POST"]),
+        Mount("/proofs", app=StaticFiles(directory=str(PROOFS_ROOT)), name="proofs"),
     ]
 )
 

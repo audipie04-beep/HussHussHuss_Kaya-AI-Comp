@@ -324,6 +324,87 @@ def simulate_schedule_impact(
 
 
 @mcp.tool()
+def audit_post_award(
+    item_id: str | None = None,
+    vendor_id: str | None = None,
+    po_path: str | None = None,
+    acknowledgment_path: str | None = None,
+    receipt_path: str | None = None,
+    invoice_path: str | None = None,
+    paid_invoice_ids: list[str] | None = None,
+    rev0_spec_path: str | None = None,
+    rev1_spec_path: str | None = None,
+    rev0_spec_output: dict[str, Any] | None = None,
+    rev1_spec_output: dict[str, Any] | None = None,
+    project_id: str = "alpha",
+) -> dict[str, Any]:
+    """Expert 8: check what a supplier sends after award against the signed PO. No AI model.
+
+    PO + order acknowledgment: model, lines, total, added surcharges, ship date, lead-time weeks and
+    clock, shipping terms, warranty length, payment terms, PO number and supplier; a PO term the
+    acknowledgment leaves out is "not confirmed". PO + delivery receipt + invoice: billed <= received
+    <= ordered, unit prices, arithmetic, lines and charges not on the PO, freight, tax, paid invoice
+    numbers; returns approve_payment, hold_payment or dispute. Rev 0 + Rev 1 spec outputs: resolved,
+    still failing, regressed, newly failing or dropped requirements. Every finding quotes its document.
+    """
+    from agents.post_award_auditor.agent import Input, run
+
+    return _safe_run(
+        "post_award_auditor",
+        lambda: run(
+            Input(
+                project_id=project_id,
+                item_id=item_id,
+                vendor_id=vendor_id,
+                po_path=po_path,
+                acknowledgment_path=acknowledgment_path,
+                receipt_path=receipt_path,
+                invoice_path=invoice_path,
+                paid_invoice_ids=paid_invoice_ids or [],
+                rev0_spec_path=rev0_spec_path,
+                rev1_spec_path=rev1_spec_path,
+                rev0_spec_output=rev0_spec_output,
+                rev1_spec_output=rev1_spec_output,
+            )
+        ),
+    )
+
+
+@mcp.tool()
+def score_vendors(
+    history_path: str,
+    vendor_ids: list[str] | None = None,
+    recommended_vendor_id: str | None = None,
+    bid_leveler_output: dict[str, Any] | None = None,
+    as_of: str | None = None,
+    item_id: str | None = None,
+    project_id: str = "alpha",
+) -> dict[str, Any]:
+    """Expert 9: score suppliers 0-100 from the buyer's past purchase orders (CSV). No AI model.
+
+    On-time rate (open orders past their promised date count as late when `as_of` is given), days
+    late, price creep net of approved changes, and spec issues, each citing its CSV rows. Warns when
+    the bid leveler's recommended vendor is rated caution or high risk, or has no history at all.
+    """
+    from agents.vendor_scorecard.agent import Input, run
+
+    return _safe_run(
+        "vendor_scorecard",
+        lambda: run(
+            Input(
+                project_id=project_id,
+                item_id=item_id,
+                history_path=history_path,
+                as_of=as_of,
+                vendor_ids=vendor_ids or [],
+                recommended_vendor_id=recommended_vendor_id,
+                bid_leveler_output=bid_leveler_output,
+            )
+        ),
+    )
+
+
+@mcp.tool()
 def run_procurement_chain(
     item_id: str,
     spec_path: str,

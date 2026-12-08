@@ -1,0 +1,21 @@
+SYNTHETIC SAMPLE DOCUMENT, written by team HussHussHuss for testing. Company and model names are fictional.
+It follows the award of bid case 5 (data/bids/case_05/vendor_c.txt) to Vendor C.
+
+PURCHASE ORDER - PROJECT ALPHA
+PO Number: PO-2026-0481
+Date: 2026-12-14
+Vendor: Meridian Switchgear (V-C)
+Model Number: MRD-480-2000
+Ship Date: 2027-07-09
+Lead Time: 28 to 30 weeks after approved drawings
+Incoterms: FOB Job Site (freight included)
+Warranty: 2 years parts and labor
+Payment Terms: 25% with order, balance net 30 days
+
+Item           Description                                       Qty   Unit price     Amount
+SWGR-480V-01   480Y/277V 2000A switchgear lineup, copper main bus  1     $189,900.00    $189,900.00
+SVC-STARTUP    Field startup and testing by factory technician   1     $5,400.00      $5,400.00
+
+Freight: $0.00
+Tax: $0.00
+Total Price: $195,300.00

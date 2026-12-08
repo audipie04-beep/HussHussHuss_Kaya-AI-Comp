@@ -1,0 +1,16 @@
+SYNTHETIC SAMPLE DOCUMENT, written by team HussHussHuss for testing. Company and model names are fictional.
+It follows the award of bid case 5 (data/bids/case_05/vendor_c.txt) to Vendor C.
+
+INVOICE - MERIDIAN SWITCHGEAR
+Vendor: Meridian Switchgear (V-C)
+Invoice Number: MS-INV-2027-0815
+PO Number: PO-2026-0481
+Invoice Date: 2027-08-05
+
+Item           Description                                       Qty   Unit price     Amount
+SWGR-480V-01   480Y/277V 2000A switchgear lineup, copper main bus  1     $189,900.00    $189,900.00
+SVC-STARTUP    Field startup and testing by factory technician   1     $5,400.00      $5,400.00
+
+Freight: $0.00
+Tax: $0.00
+Total Price: $195,300.00
