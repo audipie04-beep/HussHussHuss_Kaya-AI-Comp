@@ -23,6 +23,7 @@ EXPECTED_TOOLS = {
     "draft_clarifications",
     "predict_lead_time",
     "simulate_schedule_impact",
+    "audit_post_award",
     "run_procurement_chain",
 }
 
@@ -155,6 +156,25 @@ class MCPServerTests(unittest.TestCase):
         )
         data = _extract_payload(res)
         self.assertIn("error", data)
+        self.assertTrue(data["needs_human"])
+
+    def test_audit_post_award_tool_live_via_mcp(self) -> None:
+        res = asyncio.run(
+            mcp_server.mcp.call_tool(
+                "audit_post_award",
+                {
+                    "vendor_id": "V-A",
+                    "po_path": "data/post_award/clean/po.txt",
+                    "acknowledgment_path": "data/post_award/sneaky/oa.txt",
+                    "receipt_path": "data/post_award/sneaky/receipt.txt",
+                    "invoice_path": "data/post_award/sneaky/invoice.txt",
+                },
+            )
+        )
+        data = _extract_payload(res)
+        self.assertEqual(data["agent"], "post_award_auditor")
+        self.assertEqual(data["result"]["verdict"], "dispute")
+        self.assertEqual(data["result"]["payment_action"], "dispute")
         self.assertTrue(data["needs_human"])
 
 

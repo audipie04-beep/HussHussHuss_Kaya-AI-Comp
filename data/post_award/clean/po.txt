@@ -1,0 +1,12 @@
+PURCHASE ORDER — PROJECT ALPHA
+PO Number: PO-2026-0481
+Model Number: CLP-SG2000C
+Ship Date: 2027-06-15
+Lead Time: 26 weeks ARO
+Incoterms: FOB Job Site (Freight Included)
+Warranty: 5 years parts and labor
+Payment Terms: Net 30
+LINE: SWGR-480V-01 | 480V 2000A Copper Switchgear | qty=2 | unit=$71,000.00 | total=$142,000.00
+Freight: $0.00
+Tax: $0.00
+Total Price: $142,000.00

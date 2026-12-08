@@ -324,6 +324,50 @@ def simulate_schedule_impact(
 
 
 @mcp.tool()
+def audit_post_award(
+    item_id: str = "SWGR-480V-01",
+    vendor_id: str = "V-B",
+    po_path: str | None = None,
+    acknowledgment_path: str | None = None,
+    receipt_path: str | None = None,
+    invoice_path: str | None = None,
+    paid_invoice_ids: list[str] | None = None,
+    rev0_spec_path: str | None = None,
+    rev1_spec_path: str | None = None,
+    rev0_spec_output: dict[str, Any] | None = None,
+    rev1_spec_output: dict[str, Any] | None = None,
+    project_id: str = "alpha",
+) -> dict[str, Any]:
+    """Expert 8 — Audit supplier Order Acknowledgments, 3-Way Invoices, and Revision Drift.
+
+    Catches post-award sneaky changes: hidden surcharges, model swaps, ship-date/clock
+    shifts, FOB/warranty downgrades, short-ship overbilling, duplicate invoices, decoy
+    totals, and submittal regressions. Zero LLM cost; 100% verified quotes.
+    """
+    from agents.post_award_auditor.agent import Input, run
+
+    return _safe_run(
+        "post_award_auditor",
+        lambda: run(
+            Input(
+                project_id=project_id,
+                item_id=item_id,
+                vendor_id=vendor_id,
+                po_path=po_path,
+                acknowledgment_path=acknowledgment_path,
+                receipt_path=receipt_path,
+                invoice_path=invoice_path,
+                paid_invoice_ids=paid_invoice_ids or [],
+                rev0_spec_path=rev0_spec_path,
+                rev1_spec_path=rev1_spec_path,
+                rev0_spec_output=rev0_spec_output,
+                rev1_spec_output=rev1_spec_output,
+            )
+        ),
+    )
+
+
+@mcp.tool()
 def run_procurement_chain(
     item_id: str,
     spec_path: str,

@@ -1,0 +1,8 @@
+SUPPLIER INVOICE — APEX ELECTRIC
+Invoice Number: INV-2027-9902
+PO Number: PO-2026-0481
+LINE: SWGR-480V-01 | 480V 2000A Switchgear | qty=2 | unit=$71,000.00 | total=$142,000.00
+LINE: EXP-FEE-01 | Unapproved Expediting Fee | qty=1 | unit=$1,500.00 | total=$1,500.00
+Freight: $2,800.00
+Tax: $0.00
+Total Price: $146,300.00
