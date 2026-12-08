@@ -1,0 +1,177 @@
+{
+ "agent": "bid_leveler",
+ "run_id": "bid_leveler_20261201_090000_aaaa",
+ "project_id": "pilot",
+ "item_id": "XFMR-2500-01",
+ "findings": [
+  {
+   "finding_id": "B-1",
+   "topic": "V-X/price",
+   "status": "complies",
+   "expected": null,
+   "found": "USD 88,000",
+   "explanation": "Base price.",
+   "confidence": 0.9,
+   "needs_human": false,
+   "evidence": [
+    {
+     "doc_id": "BID-V-X-R0",
+     "file": "vendor_x_bid.txt",
+     "page": 1,
+     "quote": "Total price: USD 88,000, FOB factory.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "B-2",
+   "topic": "V-X/freight",
+   "status": "unclear",
+   "expected": "delivery to the jobsite included",
+   "found": "Freight: to be advised",
+   "explanation": "Freight not priced or stated.",
+   "confidence": 0.6,
+   "needs_human": true,
+   "evidence": [
+    {
+     "doc_id": "BID-V-X-R0",
+     "file": "vendor_x_bid.txt",
+     "page": 2,
+     "quote": "Freight: to be advised.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "B-3",
+   "topic": "V-X/warranty",
+   "status": "unclear",
+   "expected": "24 months from energisation",
+   "found": "Standard warranty applies",
+   "explanation": "Warranty term not stated in the bid.",
+   "confidence": 0.6,
+   "needs_human": true,
+   "evidence": [
+    {
+     "doc_id": "BID-V-X-R0",
+     "file": "vendor_x_bid.txt",
+     "page": 3,
+     "quote": "Standard warranty applies.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "B-4",
+   "topic": "V-Y/price",
+   "status": "complies",
+   "expected": null,
+   "found": "USD 91,500",
+   "explanation": "Base price.",
+   "confidence": 0.9,
+   "needs_human": false,
+   "evidence": [
+    {
+     "doc_id": "BID-V-Y-R0",
+     "file": "vendor_y_bid.txt",
+     "page": 1,
+     "quote": "Total price: USD 91,500, delivered.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "B-5",
+   "topic": "V-Y/lead_time",
+   "status": "unclear",
+   "expected": "26 weeks or less",
+   "found": "Lead time subject to steel availability",
+   "explanation": "No firm lead time.",
+   "confidence": 0.6,
+   "needs_human": true,
+   "evidence": [
+    {
+     "doc_id": "BID-V-Y-R0",
+     "file": "vendor_y_bid.txt",
+     "page": 2,
+     "quote": "Lead time: subject to steel availability.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "B-6",
+   "topic": "V-Z/price",
+   "status": "complies",
+   "expected": null,
+   "found": "USD 86,200",
+   "explanation": "Base price.",
+   "confidence": 0.9,
+   "needs_human": false,
+   "evidence": [
+    {
+     "doc_id": "BID-V-Z-R0",
+     "file": "vendor_z_bid.txt",
+     "page": 1,
+     "quote": "Total price: USD 86,200, FOB factory.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "B-7",
+   "topic": "V-Z/payment",
+   "status": "complies",
+   "expected": "net 30",
+   "found": "net 30",
+   "explanation": "Matches.",
+   "confidence": 0.9,
+   "needs_human": false,
+   "evidence": [
+    {
+     "doc_id": "BID-V-Z-R0",
+     "file": "vendor_z_bid.txt",
+     "page": 2,
+     "quote": "Payment: net 30.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "B-8",
+   "topic": "V-Z/validity",
+   "status": "deviates",
+   "expected": "bid valid 60 days",
+   "found": "Valid 15 days",
+   "explanation": "Validity shorter than required.",
+   "confidence": 0.9,
+   "needs_human": true,
+   "evidence": [
+    {
+     "doc_id": "BID-V-Z-R0",
+     "file": "vendor_z_bid.txt",
+     "page": 2,
+     "quote": "This bid is valid for 15 days.",
+     "verified": true
+    }
+   ]
+  }
+ ],
+ "result": {
+  "bids": [],
+  "recommended_vendor_id": null,
+  "reasons": [
+   "Prices cannot be compared until gaps are closed."
+  ],
+  "revisions": [],
+  "allowance_rates": {},
+  "questions": [],
+  "self_corrections": []
+ },
+ "overall_confidence": 0.6,
+ "needs_human": true,
+ "human_reason": "Check: V-X/freight, V-Y/lead_time, V-Z/validity",
+ "model": null,
+ "cost_usd": 0.0,
+ "time_seconds": 1.0
+}

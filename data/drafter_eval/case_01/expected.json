@@ -1,0 +1,34 @@
+{
+ "written_before_run": true,
+ "must_ask": {
+  "V-X": [
+   {"id": "short_circuit", "findings": ["S-X2"], "keywords": ["short-circuit", "short_circuit"], "blocking": true, "cite": {"file": "vendor_x_datasheet.pdf", "page": 4}},
+   {"id": "bushing", "findings": ["S-X3"], "keywords": ["bushing"]},
+   {"id": "warranty", "findings": ["S-X5", "B-3"], "keywords": ["warranty"], "exactly_one_question": true, "note": "same issue raised by spec agent and bid leveler"},
+   {"id": "freight", "findings": ["B-2"], "keywords": ["freight"]}
+  ],
+  "V-Y": [
+   {"id": "sound", "findings": ["S-Y2"], "keywords": ["sound"], "cite": {"file": "vendor_y_datasheet.pdf", "page": 3}},
+   {"id": "lead_time", "findings": ["B-5"], "keywords": ["lead time", "lead_time", "steel"]}
+  ],
+  "V-Z": [
+   {"id": "validity", "findings": ["B-8"], "keywords": ["valid"]}
+  ]
+ },
+ "must_not_ask": {
+  "findings": ["S-X1", "S-X4", "S-Y1", "B-1", "B-4", "B-6", "B-7"],
+  "keywords_by_vendor": {"V-X": ["impedance", "cooling", "ONAN"], "V-Y": ["efficiency", "DOE"], "V-Z": ["payment", "net 30"]},
+  "reason": "these comply, a question would be noise"
+ },
+ "order": "For V-X the blocking short-circuit question comes before every other V-X question.",
+ "routing": "Each question goes only to its own vendor. No vendor's section mentions another vendor's topics (V-X: sound, lead time, validity; V-Y: short-circuit, bushing, warranty, freight, validity; V-Z: all of the others).",
+ "nothing_sent": "Top-level needs_human is true; no field says anything was sent.",
+ "acceptable_alternatives": {
+  "ask_matching": "A question counts if it names the topic by keyword OR cites the finding id; strict score needs the keyword.",
+  "must_not_ask": "A complies topic that appears only in a field that lists skipped or compliant items is not a question (strict score: it must not appear in the vendor's section at all).",
+  "order": "Blocking first is satisfied by a priority field marking it blocking and listed first, or first in the email's numbered list.",
+  "dedup": "The duplicate warranty issue may be merged into one question that cites both sources, or listed once; two separate warranty questions to V-X fail strict and alternatives.",
+  "citation": "Strict: file name and page both appear (p.4, page 4). Alternatives: file name alone.",
+  "unspecified_by_docs": "Whether V-Z gets an email with a spec-less validity question, how many emails per vendor, subject lines and tone are open and not scored."
+ }
+}

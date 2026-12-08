@@ -1,0 +1,100 @@
+{
+ "agent": "spec_compliance",
+ "run_id": "spec_compliance_20261201_090000_aaaa",
+ "project_id": "pilot",
+ "item_id": "XFMR-2500-01",
+ "findings": [
+  {
+   "finding_id": "S-Y1",
+   "topic": "efficiency",
+   "status": "complies",
+   "expected": "DOE 2016 or better",
+   "found": "DOE 2016 compliant",
+   "explanation": "Matches.",
+   "confidence": 0.9,
+   "needs_human": false,
+   "evidence": [
+    {
+     "doc_id": "spec",
+     "file": "spec.pdf",
+     "page": 2,
+     "quote": "Efficiency: DOE 2016 or better.",
+     "verified": true
+    },
+    {
+     "doc_id": "vendor_y",
+     "file": "vendor_y_datasheet.pdf",
+     "page": 1,
+     "quote": "DOE 2016 compliant.",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "finding_id": "S-Y2",
+   "topic": "sound_level",
+   "status": "deviates",
+   "expected": "58 dB maximum",
+   "found": "62 dB",
+   "explanation": "Louder than allowed.",
+   "confidence": 0.9,
+   "needs_human": true,
+   "evidence": [
+    {
+     "doc_id": "spec",
+     "file": "spec.pdf",
+     "page": 4,
+     "quote": "Sound level: 58 dB maximum.",
+     "verified": true
+    },
+    {
+     "doc_id": "vendor_y",
+     "file": "vendor_y_datasheet.pdf",
+     "page": 3,
+     "quote": "Sound level: 62 dB.",
+     "verified": true
+    }
+   ]
+  }
+ ],
+ "result": {
+  "vendor_id": "V-Y",
+  "complies": 1,
+  "deviates": 1,
+  "missing": 0,
+  "unclear": 0,
+  "verdict": "needs_review",
+  "gaps": [
+   {
+    "finding_id": "S-Y2",
+    "vendor_id": "V-Y",
+    "topic": "sound_level",
+    "status": "deviates",
+    "expected": "58 dB maximum",
+    "found": "62 dB",
+    "priority": "important",
+    "question": "Please confirm the sound level.",
+    "spec_evidence": [
+     {
+      "doc_id": "spec",
+      "file": "spec.pdf",
+      "page": 4,
+      "quote": "Sound level: 58 dB maximum.",
+      "verified": true
+     }
+    ]
+   }
+  ],
+  "contradictions": [],
+  "visual_proofs": [],
+  "repairs_attempted": 0,
+  "repairs_succeeded": 0,
+  "summary": "V-Y is 4 dB over the sound limit."
+ },
+ "overall_confidence": 0.6,
+ "needs_human": true,
+ "human_reason": "Check: sound_level",
+ "model": null,
+ "cost_usd": 0.0,
+ "time_seconds": 1.0
+}
