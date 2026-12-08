@@ -10,6 +10,6 @@ services:
       - key: PYTHON_VERSION
         value: "3.10.12"
       - key: KAYA_MODEL
-        value: "gemini-4-hydrogen"
+        value: "gemini-2.5-flash"
       - key: GEMINI_API_KEY
         sync: false

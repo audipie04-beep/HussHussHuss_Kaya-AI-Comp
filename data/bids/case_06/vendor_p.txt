@@ -1,0 +1,32 @@
+SYNTHETIC SAMPLE BID, written for independent testing. Company and model names are fictional.
+
+PELLRIDGE ENERGY EQUIPMENT
+Quote PEE-26-3390
+Date: 2026-11-24
+Item GEN-1000-01: 1000 kW standby diesel generator, Alpha Data Hall
+
+Item  Description                                                       Price
+1     1000 kW standby diesel generator set, 480Y/277V, 3-phase, 60 Hz,  $331,400.00
+      Model PEL-1000-DC (fictional)
+2     Sub-base fuel tank, 24-hour, double wall                          $52,300.00
+3     Level 2 sound-attenuated weatherproof enclosure                   $41,600.00
+4     Digital controller and remote annunciator panel                   $12,600.00
+      TOTAL                                                             $427,900.00
+
+Price includes:
+- Factory startup and 4-hour load bank test
+- Operator training, four (4) hours
+- One (1) set of spare filters
+- Standard warranty: 24 months from startup
+
+Lead time: 34 weeks after approval of submittal drawings.
+Quote valid 45 days.
+
+Optional, not included above: Extended warranty to 5 years, ADD $7,900.00
+STANDARD TERMS AND CONDITIONS OF SALE
+
+1. In the event of any discrepancy between the itemized prices and the total, the itemized prices shall govern.
+2. All prices are Ex Works Pellridge factory. Freight, offloading and rigging are not included and are the responsibility of the buyer.
+3. Taxes are not included.
+4. Prices are subject to adjustment for documented increases in engine and steel costs between the quote date and shipment.
+5. Payment: net 30 days.

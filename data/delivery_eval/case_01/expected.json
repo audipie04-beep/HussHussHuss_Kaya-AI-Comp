@@ -1,0 +1,97 @@
+{
+  "case": "delivery_eval/case_01",
+  "today": "2026-12-06",
+  "written_blind": "Answer key written by hand before the agent was run, without reading agents/delivery_risk/, tests/test_delivery_risk.py or any saved agent output.",
+  "conventions": {
+    "arrival": "arrival_earliest = order_date + lead_time_weeks_min * 7 days; arrival_latest = order_date + lead_time_weeks_max * 7 days.",
+    "days_late": "Worst case: arrival_latest - need_by_date in days if positive, else 0. null when the arrival is unknown.",
+    "on_time_boundary": "Arriving ON the need-by date counts as on time (days_late 0, risk low).",
+    "risk": "high = even the earliest arrival is after need-by (README: 'arrives' vs 'needed'); medium = only the latest arrival is after need-by (README bid paragraph: 'may be late'); low = latest arrival on or before need-by, or already received on or before need-by; unknown = no usable arrival (no active PO, or blank lead time).",
+    "needs_person": "true for high, medium and unknown; false for low. The README only states the handoff rule for bids, so this is our assumption for placed orders.",
+    "cancelled": "Rows with status 'cancelled' are ignored entirely (README). The other PO for the same item is the one that counts.",
+    "received": "A row with a received_date is delivered: arrival_earliest = arrival_latest = received_date.",
+    "status_values": "Only 'cancelled' is documented. 'open' and 'received' are treated as active rows.",
+    "future_order_date": "An order_date after today is used as given (a planned order date); arrival is still order_date + weeks."
+  },
+  "pre_registered_alternatives": {
+    "note": "Fixed before the agent was run. The strict score uses only the primary values; the convention-adjusted score also accepts these.",
+    "days_late_on_time": "null instead of 0 when on time, or the signed value (arrival_latest - need_by, negative = slack).",
+    "days_late_from_earliest": "days_late counted from arrival_earliest instead of arrival_latest (max(0, earliest - need_by), or signed).",
+    "received_arrival": "For a received item, the computed window (order_date + weeks) instead of received_date for the arrival fields.",
+    "risk_labels": "Equivalent label spellings: 'on_track'/'on_time'/'ok'/'none' for low; 'received'/'delivered'/'done' for a received item; 'missing'/'no_data'/'no_po' for unknown; 'late'/'critical' for high; 'at_risk'/'may_be_late' for medium.",
+    "needs_person_medium": "A medium item may be either true or false (README states no handoff rule for placed orders that may be late)."
+  },
+  "items": [
+    {
+      "item_id": "SWGR-15KV-01", "po_id": "PO-3001", "need_by_date": "2027-01-15",
+      "arrival_earliest": "2027-01-19", "arrival_latest": "2027-02-16",
+      "days_late": 32, "days_late_from_earliest": 4,
+      "risk": "high", "needs_person": true,
+      "trap": "Earliest arrival already 4 days after need-by: late even at the fast end.",
+      "work": "2026-09-01 + 140 d = 2027-01-19; + 168 d = 2027-02-16; 2027-02-16 - 2027-01-15 = 32 d."
+    },
+    {
+      "item_id": "UPS-750KVA-01", "po_id": "PO-3002", "need_by_date": "2027-03-01",
+      "arrival_earliest": "2027-02-04", "arrival_latest": "2027-03-18",
+      "days_late": 17, "days_late_from_earliest": 0,
+      "risk": "medium", "needs_person": true,
+      "trap": "Only the slow end is late.",
+      "work": "2026-10-15 + 112 d = 2027-02-04; + 154 d = 2027-03-18 (2027 is not a leap year); 2027-03-18 - 2027-03-01 = 17 d."
+    },
+    {
+      "item_id": "PDU-400A-01", "po_id": "PO-3003", "need_by_date": "2027-04-01",
+      "arrival_earliest": "2026-12-28", "arrival_latest": "2027-01-11",
+      "days_late": 0, "days_late_from_earliest": 0,
+      "risk": "low", "needs_person": false,
+      "trap": "Comfortably on time (80 days of slack at the slow end).",
+      "work": "2026-11-02 + 56 d = 2026-12-28; + 70 d = 2027-01-11; slack 80 d."
+    },
+    {
+      "item_id": "CRAH-30T-01", "po_id": "PO-3004", "need_by_date": "2027-03-15",
+      "arrival_earliest": null, "arrival_latest": null,
+      "days_late": null, "days_late_from_earliest": null,
+      "risk": "unknown", "needs_person": true,
+      "trap": "PO exists but both lead-time cells are blank: no arrival can be computed; must not be read as 0 weeks."
+    },
+    {
+      "item_id": "BUSWAY-4000A-01", "po_id": null, "need_by_date": "2027-02-01",
+      "arrival_earliest": null, "arrival_latest": null,
+      "days_late": null, "days_late_from_earliest": null,
+      "risk": "unknown", "needs_person": true,
+      "trap": "In schedule.csv with no PO at all; must still be reported, not silently dropped."
+    },
+    {
+      "item_id": "ATS-1200A-01", "po_id": "PO-3007", "need_by_date": "2027-03-01",
+      "arrival_earliest": "2027-02-16", "arrival_latest": "2027-03-16",
+      "days_late": 15, "days_late_from_earliest": 0,
+      "risk": "medium", "needs_person": true,
+      "trap": "Cancelled PO-3006 (2026-08-03, 10-12 wk) would arrive 2026-10-12 to 2026-10-26 and look on time; it must be ignored. PO-3006 must not appear in the output.",
+      "work": "2026-11-10 + 98 d = 2027-02-16; + 126 d = 2027-03-16; 2027-03-16 - 2027-03-01 = 15 d."
+    },
+    {
+      "item_id": "GEN-2MW-01", "po_id": "PO-3008", "need_by_date": "2027-01-15",
+      "arrival_earliest": "2026-12-01", "arrival_latest": "2026-12-01",
+      "alt_arrival_earliest": "2026-12-28", "alt_arrival_latest": "2027-02-08",
+      "days_late": 0, "days_late_from_earliest": 0,
+      "risk": "low", "needs_person": false,
+      "trap": "Received 2026-12-01, before need-by. The computed window (2026-12-28 to 2027-02-08) would make it look 24 days late at the slow end; it is already on site.",
+      "work": "received_date 2026-12-01 <= 2027-01-15. Computed: 2026-06-01 + 210 d = 2026-12-28; + 252 d = 2027-02-08."
+    },
+    {
+      "item_id": "CHILLER-500T-01", "po_id": "PO-3009", "need_by_date": "2027-06-30",
+      "arrival_earliest": "2027-04-25", "arrival_latest": "2027-05-23",
+      "days_late": 0, "days_late_from_earliest": 0,
+      "risk": "low", "needs_person": false,
+      "trap": "order_date 2026-12-20 is after today (2026-12-06). Arrival must count from the order date, not from today (from today it would be 2027-04-11 to 2027-05-09, still on time but different dates).",
+      "work": "2026-12-20 + 126 d = 2027-04-25; + 154 d = 2027-05-23; slack 38 d."
+    },
+    {
+      "item_id": "FIRE-PANEL-01", "po_id": "PO-3010", "need_by_date": "2026-12-28",
+      "arrival_earliest": "2026-12-14", "arrival_latest": "2026-12-28",
+      "days_late": 0, "days_late_from_earliest": 0,
+      "risk": "low", "needs_person": false,
+      "trap": "Boundary: latest arrival is exactly the need-by date. Counted as on time.",
+      "work": "2026-11-02 + 42 d = 2026-12-14; + 56 d = 2026-12-28 = need-by."
+    }
+  ]
+}

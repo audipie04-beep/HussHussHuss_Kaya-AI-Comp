@@ -1,0 +1,1565 @@
+[
+  {
+    "case_id": "spec_vendor_a",
+    "description": "Synthetic datasheet. Fails: aluminum bus (spec: 'aluminum bus is not acceptable') and a 3-year warranty from shipment against 5 years from commissioning. Unambiguous.",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "V-A",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": [
+        "data/datasheets/vendor_a.pdf"
+      ]
+    },
+    "expected_verdict": "fails",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "main_bus_ampacity": "complies",
+      "main_bus_material": "deviates",
+      "short_circuit_rating": "complies",
+      "applicable_standards": "complies",
+      "circuit_breakers": "complies",
+      "enclosure_rating": "complies",
+      "main_breaker_trip_unit": "complies",
+      "arc_flash_maintenance_switch": "deviates",
+      "metering_and_communications": "complies",
+      "seismic_qualification": "missing",
+      "factory_testing": "complies",
+      "manufacturer_warranty": "deviates"
+    },
+    "labels": [
+      {
+        "topic": "system_voltage",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Nominal System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz."
+          }
+        ],
+        "note": "'Solidly grounded' is not stated. It describes the project's system grounding; a 480Y/277V 4-wire rating serving 277V loads is a solidly grounded wye application, so this is not counted as a gap."
+      },
+      {
+        "topic": "main_bus_ampacity",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Main Horizontal Bus: 2000A continuous rating at 40 degrees C ambient."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "main_bus_material",
+        "status": "deviates",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable)."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Bus Bar Construction: Tin-plated aluminum main and vertical bus bars."
+          }
+        ],
+        "note": "Aluminum bus, which the spec says is not acceptable; tin rather than silver plating."
+      },
+      {
+        "topic": "short_circuit_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Short-Circuit Interrupting Capacity: 65,000 A RMS symmetrical at 480V AC."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "applicable_standards",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Third-Party Listing: UL 1558 listed and tested to ANSI C37.20.1."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "circuit_breakers",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Circuit Breakers: Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Breakers: Drawout power circuit breakers complying with UL 1066 and ANSI C37.16."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "enclosure_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Enclosure: NEMA 1 indoor ventilated steel assembly, ANSI 61 gray finish."
+          }
+        ],
+        "note": "'Dead-front' is not stated, but UL 1558 / ANSI C37.20.1 metal-enclosed switchgear is dead-front by construction, so this is not counted as a gap."
+      },
+      {
+        "topic": "finish",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Finish: Manufacturer standard ANSI 61 light gray powder coat finish."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 1,
+            "quote": "Enclosure: NEMA 1 indoor ventilated steel assembly, ANSI 61 gray finish."
+          }
+        ],
+        "note": "Color matches (ANSI 61 is the standard light gray) but the datasheet does not say powder coat. The spec asks for the manufacturer's standard finish, so 'complies' is the lean; 'unclear' is also defensible. Not scored."
+      },
+      {
+        "topic": "main_breaker_trip_unit",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, Ground-fault) trip unit."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 2,
+            "quote": "Main Breaker Protection: Electronic LSIG trip unit included on main breaker."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "arc_flash_maintenance_switch",
+        "status": "deviates",
+        "scored": true,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 2,
+            "quote": "Arc-Flash Maintenance Switch (ERMS): Optional accessory; consult factory for lead time and pricing."
+          }
+        ],
+        "note": "The spec requires an ERMS; the submittal lists it only as an optional accessory, so the product as submitted does not include it. 'unclear' (it could be ordered) is also defensible; eval.py scores 'deviates' only."
+      },
+      {
+        "topic": "metering_and_communications",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 2,
+            "quote": "Power Metering: Integrated revenue-grade meter with Modbus TCP/IP Ethernet port."
+          }
+        ],
+        "note": "Integrated meter with its own Modbus TCP/IP Ethernet port is native communications."
+      },
+      {
+        "topic": "seismic_qualification",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D."
+        },
+        "datasheet": [],
+        "note": "The datasheet does not mention this requirement anywhere."
+      },
+      {
+        "topic": "factory_testing",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 2,
+            "quote": "Factory Quality Tests: Full ANSI C37.20.1 factory dielectric and mechanical operation tests included."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "manufacturer_warranty",
+        "status": "deviates",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_a.pdf",
+            "page": 2,
+            "quote": "Standard Warranty: 3-year limited parts and labor warranty from shipment date."
+          }
+        ],
+        "note": "3 years from shipment, against a minimum of 5 years from commissioning."
+      }
+    ]
+  },
+  {
+    "case_id": "spec_vendor_b",
+    "description": "Synthetic datasheet. Everything complies except that drawout breakers are never stated, so a person must confirm. 'passes' would be the verdict only if drawout were taken as implied, which UL 1066 / C37.16 do not do.",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "V-B",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": [
+        "data/datasheets/vendor_b.pdf"
+      ]
+    },
+    "expected_verdict": "needs_review",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "main_bus_ampacity": "complies",
+      "main_bus_material": "complies",
+      "short_circuit_rating": "complies",
+      "applicable_standards": "complies",
+      "circuit_breakers": "unclear",
+      "enclosure_rating": "complies",
+      "finish": "complies",
+      "main_breaker_trip_unit": "complies",
+      "arc_flash_maintenance_switch": "complies",
+      "metering_and_communications": "complies",
+      "seismic_qualification": "complies",
+      "factory_testing": "complies",
+      "manufacturer_warranty": "complies"
+    },
+    "labels": [
+      {
+        "topic": "system_voltage",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Rated Voltage: 0.48 kV (480Y/277V), 3-phase, 4-wire, 60 Hz solidly grounded system."
+          }
+        ],
+        "note": "0.48 kV is 480 V."
+      },
+      {
+        "topic": "main_bus_ampacity",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Continuous Current: 2000A main bus rated at 40 degrees C ambient."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "main_bus_material",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable)."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Bus Material: 100% silver-plated electrolytic copper bus bars throughout."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "short_circuit_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Interrupting Rating: 65,000 A (65 kA) RMS symmetrical at 480V AC."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "applicable_standards",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Standards Compliance: UL 1558 listed switchgear meeting ANSI C37.20.1; breakers UL 1066 / ANSI C37.16."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "circuit_breakers",
+        "status": "unclear",
+        "scored": true,
+        "also_defensible": [
+          "missing"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Circuit Breakers: Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Standards Compliance: UL 1558 listed switchgear meeting ANSI C37.20.1; breakers UL 1066 / ANSI C37.16."
+          }
+        ],
+        "note": "The breaker standards match, but nothing in vendor_b.pdf says the breakers are drawout. UL 1066 / ANSI C37.16 and UL 1558 switchgear allow fixed-mounted breakers too, so drawout is not implied. This is the only open item for vendor B and the reason its verdict is needs_review. 'missing' is also defensible; 'complies' is not."
+      },
+      {
+        "topic": "enclosure_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Enclosure Construction: NEMA 1 indoor dead-front ventilated steel, ANSI 61 gray powder coat."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "finish",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Finish: Manufacturer standard ANSI 61 light gray powder coat finish."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 1,
+            "quote": "Enclosure Construction: NEMA 1 indoor dead-front ventilated steel, ANSI 61 gray powder coat."
+          }
+        ],
+        "note": "ANSI 61 gray powder coat; ANSI 61 is the standard light gray."
+      },
+      {
+        "topic": "main_breaker_trip_unit",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, Ground-fault) trip unit."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 2,
+            "quote": "Main Breaker Trip Unit: Digital LSIG trip unit with factory-installed ERMS arc-flash maintenance switch."
+          }
+        ],
+        "note": "Digital = solid-state."
+      },
+      {
+        "topic": "arc_flash_maintenance_switch",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 2,
+            "quote": "Main Breaker Trip Unit: Digital LSIG trip unit with factory-installed ERMS arc-flash maintenance switch."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "metering_and_communications",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 2,
+            "quote": "Metering: Native Modbus TCP/IP Ethernet digital power meter mounted on main compartment door."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "seismic_qualification",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 2,
+            "quote": "Seismic Rating: Shake-table certified to IBC Seismic Design Category D (Ip = 1.5)."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "factory_testing",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 2,
+            "quote": "Factory Production Testing: Complete ANSI C37.20.1 dielectric and functional test report provided."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "manufacturer_warranty",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_b.pdf",
+            "page": 2,
+            "quote": "Warranty: 60 months (5 years) comprehensive parts and labor warranty from commissioning."
+          }
+        ],
+        "note": ""
+      }
+    ]
+  },
+  {
+    "case_id": "spec_vendor_c",
+    "description": "Synthetic datasheet. Deviates on native Modbus TCP/IP (optional module), warranty missing, UL listing unclear ('compliant', not 'listed'). Key rule: any 'deviates' means 'fails'. 'needs_review' is a defensible alternative because the deviation can be cured by ordering the module; this is the most debatable verdict in the file.",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "V-C",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": [
+        "data/datasheets/vendor_c.pdf"
+      ]
+    },
+    "expected_verdict": "fails",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "short_circuit_rating": "complies",
+      "applicable_standards": "unclear",
+      "enclosure_rating": "complies",
+      "main_breaker_trip_unit": "complies",
+      "arc_flash_maintenance_switch": "complies",
+      "metering_and_communications": "deviates",
+      "seismic_qualification": "complies",
+      "factory_testing": "complies",
+      "manufacturer_warranty": "missing"
+    },
+    "labels": [
+      {
+        "topic": "system_voltage",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz."
+          }
+        ],
+        "note": "'Solidly grounded' is not stated. It describes the project's system grounding; a 480Y/277V 4-wire rating serving 277V loads is a solidly grounded wye application, so this is not counted as a gap."
+      },
+      {
+        "topic": "main_bus_ampacity",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "Main Bus Rating: 2000A continuous, silver-plated copper bus bars."
+          }
+        ],
+        "note": "2000A continuous is stated but '40 degrees C ambient' is not. ANSI C37.20.1 ratings are based on a 40 C ambient, so 'complies' is the lean; 'unclear' is also defensible. Not scored."
+      },
+      {
+        "topic": "main_bus_material",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable)."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "Main Bus Rating: 2000A continuous, silver-plated copper bus bars."
+          }
+        ],
+        "note": "Silver-plated copper is stated but 'full-length' plating is not (some makers plate only the joints). 'complies' is the lean; 'unclear' is also defensible. Not scored."
+      },
+      {
+        "topic": "short_circuit_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "Short-Circuit Withstand and Interrupting: 65 kA RMS symmetrical at 480V AC."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "applicable_standards",
+        "status": "unclear",
+        "scored": true,
+        "also_defensible": [
+          "complies"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "Listing: UL 1558 and ANSI C37.20.1 compliant; UL 1066 drawout circuit breakers."
+          }
+        ],
+        "note": "The spec says 'listed to UL 1558'; the datasheet says 'UL 1558 ... compliant' (under a 'Listing' heading). Compliant is not the same as listed, so UL listing needs written confirmation. The text itself is ambiguous, which is what 'unclear' means; a reader who takes the heading at face value would say 'complies'."
+      },
+      {
+        "topic": "circuit_breakers",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Circuit Breakers: Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "Listing: UL 1558 and ANSI C37.20.1 compliant; UL 1066 drawout circuit breakers."
+          }
+        ],
+        "note": "Drawout and UL 1066 are stated; ANSI C37.16 is not named and 'low-voltage power' is implied by UL 1066. 'complies' is the lean; 'unclear' is also defensible. Not scored."
+      },
+      {
+        "topic": "enclosure_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "Enclosure: NEMA 1 indoor ventilated steel enclosure with ANSI 61 gray finish."
+          }
+        ],
+        "note": "'Dead-front' is not stated, but UL 1558 / ANSI C37.20.1 metal-enclosed switchgear is dead-front by construction, so this is not counted as a gap."
+      },
+      {
+        "topic": "finish",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Finish: Manufacturer standard ANSI 61 light gray powder coat finish."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 1,
+            "quote": "Enclosure: NEMA 1 indoor ventilated steel enclosure with ANSI 61 gray finish."
+          }
+        ],
+        "note": "Color matches (ANSI 61 is the standard light gray) but the datasheet does not say powder coat. The spec asks for the manufacturer's standard finish, so 'complies' is the lean; 'unclear' is also defensible. Not scored."
+      },
+      {
+        "topic": "main_breaker_trip_unit",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, Ground-fault) trip unit."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 2,
+            "quote": "Main Breaker: LSIG electronic trip unit with standard ERMS energy-reducing maintenance switch."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "arc_flash_maintenance_switch",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 2,
+            "quote": "Main Breaker: LSIG electronic trip unit with standard ERMS energy-reducing maintenance switch."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "metering_and_communications",
+        "status": "deviates",
+        "scored": true,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 2,
+            "quote": "Communications: Digital meter included; Modbus TCP/IP available via optional communications module."
+          }
+        ],
+        "note": "The spec requires native Modbus TCP/IP; here it needs an optional add-on module, so the meter as submitted does not have it. 'unclear' is also defensible; eval.py scores 'deviates' only."
+      },
+      {
+        "topic": "seismic_qualification",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 2,
+            "quote": "Seismic Certification: Certified to IBC Seismic Design Category D."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "factory_testing",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/vendor_c.pdf",
+            "page": 2,
+            "quote": "Factory Testing: Standard ANSI C37.20.1 factory production tests performed prior to shipment."
+          }
+        ],
+        "note": "ANSI C37.20.1 production tests include the dielectric and mechanical operation tests."
+      },
+      {
+        "topic": "manufacturer_warranty",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning."
+        },
+        "datasheet": [],
+        "note": "vendor_c.pdf has no warranty section at all."
+      }
+    ]
+  },
+  {
+    "case_id": "spec_real_siemens_wl",
+    "description": "Real public Siemens Type WL catalog section (46 pages, several products). A catalog cannot confirm the ordered configuration; no product warranty; seismic category not stated. Nothing clearly deviates.",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "SIEMENS-WL",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": [
+        "data/datasheets/real/siemens_wl.pdf"
+      ]
+    },
+    "expected_verdict": "needs_review",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "main_bus_ampacity": "complies",
+      "short_circuit_rating": "complies",
+      "applicable_standards": "complies",
+      "circuit_breakers": "complies",
+      "enclosure_rating": "complies",
+      "finish": "complies",
+      "main_breaker_trip_unit": "complies",
+      "seismic_qualification": "unclear",
+      "manufacturer_warranty": "missing"
+    },
+    "labels": [
+      {
+        "topic": "system_voltage",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "635VAC Maximum"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "3 Phase 4 Wire"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "50/60 Hz"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 36,
+            "quote": "1. Nominal System Voltage: [600 V] [480 V] [240 V] [208 V]"
+          }
+        ],
+        "note": "Catalog range covers 480 V, 3-phase 4-wire, 60 Hz. 'Solidly grounded' is not stated. It describes the project's system grounding; a 480Y/277V 4-wire rating serving 277V loads is a solidly grounded wye application, so this is not counted as a gap."
+      },
+      {
+        "topic": "main_bus_ampacity",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 4,
+            "quote": "Horizontal bus ratings available are 1600, 2000, 3200, 4000, 5000 and 6000 amperes."
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 3,
+            "quote": "The main bus maximum temperature rise is 65°C above 40°C ambient."
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "main_bus_material",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable)."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 4,
+            "quote": "The standard main bus is silver-plated copper."
+          }
+        ],
+        "note": "Silver-plated copper is standard; 'full-length' plating is not stated (same issue as vendor C). Not scored."
+      },
+      {
+        "topic": "short_circuit_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 4,
+            "quote": "bus bracing is 100,000 amperes."
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 12,
+            "quote": "WL Circuit Breakers ANSI / UL 1066"
+          }
+        ],
+        "note": "Bus bracing 100 kA standard; the page 12 breaker table lists 65 kA and higher interrupting ratings at 508VAC (rating classes S, H, L, F)."
+      },
+      {
+        "topic": "applicable_standards",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "UL 1558 — Metal-Enclosed"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "ANSI C37.20.1 — Metal-Enclosed"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "listing mark (UL) is supplied for each vertical section"
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "circuit_breakers",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Circuit Breakers: Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "WL drawout circuit breakers are in accordance with:"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "UL 1066 — Low-voltage AC and DC Power Circuit Breakers"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "ANSI C37.16 — Preferred Ratings"
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "enclosure_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "NEMA 1 Indoor"
+          }
+        ],
+        "note": "NEMA 1 indoor is one of the enclosure options. 'Dead-front' is not stated, but UL 1558 / ANSI C37.20.1 metal-enclosed switchgear is dead-front by construction, so this is not counted as a gap."
+      },
+      {
+        "topic": "finish",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Finish: Manufacturer standard ANSI 61 light gray powder coat finish."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 3,
+            "quote": "Standard finish colour is light gray ANSI 61."
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 3,
+            "quote": "electrostatic powder coat paint system"
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "main_breaker_trip_unit",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, Ground-fault) trip unit."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 9,
+            "quote": "Long-time overcurrent protection"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 9,
+            "quote": "Ground fault protection"
+          }
+        ],
+        "note": "The page 9 trip-unit table (ETU745 / ETU748 / ETU776) offers L, S, I and G functions; LSIG is available."
+      },
+      {
+        "topic": "arc_flash_maintenance_switch",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 8,
+            "quote": "Dynamic Arc-Flash Sentry (DAS)"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 8,
+            "quote": "toggle to a lower arc flash parameter set."
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 8,
+            "quote": "manual switching via a key operation."
+          }
+        ],
+        "note": "DAS on the ETU776 trip unit (with key switching) is an energy-reducing maintenance setting, but it is a feature to be ordered, not stated as standard on the main breaker. 'complies' or 'unclear'. Not scored."
+      },
+      {
+        "topic": "metering_and_communications",
+        "status": "unclear",
+        "scored": false,
+        "also_defensible": [
+          "deviates",
+          "complies"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 22,
+            "quote": "MODBUS or PROFIBUS communication available on all WL breakers"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 22,
+            "quote": "can be used as a gateway to enable Ethernet communication"
+          }
+        ],
+        "note": "Modbus is offered on the breakers and Ethernet through a gateway or meter; the catalog does not say a digital power meter with native Modbus TCP/IP is supplied. 'unclear' is the lean; 'deviates' (gateway, not native) and 'complies' (meters with Ethernet are offered) are both arguable. Not scored."
+      },
+      {
+        "topic": "seismic_qualification",
+        "status": "unclear",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "construction standards (IBC, UBC, CBC, SBC, BOCA and IEEE 693) is available."
+          }
+        ],
+        "note": "IBC qualification is available, but Seismic Design Category D is not stated."
+      },
+      {
+        "topic": "factory_testing",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "designed, tested and constructed in accordance with:"
+          },
+          {
+            "file": "data/datasheets/real/siemens_wl.pdf",
+            "page": 2,
+            "quote": "ANSI C37.51 — Conformance Testing"
+          }
+        ],
+        "note": "Tested per ANSI C37.20.1 is stated; production dielectric and operational tests are not named. 'complies' is the lean; 'unclear' is also defensible. Not scored."
+      },
+      {
+        "topic": "manufacturer_warranty",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning."
+        },
+        "datasheet": [],
+        "note": "No product warranty appears in the 46-page catalog section."
+      }
+    ]
+  },
+  {
+    "case_id": "spec_real_abb_reliagear",
+    "description": "Real public ABB ReliaGear LV SG EXcelerate bulletin (6 pages). Most spec items (UL 1558 / C37.20.1, metering, seismic, testing, warranty) are not addressed; nothing clearly deviates.",
+    "input": {
+      "project_id": "alpha",
+      "item_id": "SWGR-480V-01",
+      "vendor_id": "ABB-RG",
+      "spec_path": "data/spec/spec.pdf",
+      "product_paths": [
+        "data/datasheets/real/abb_reliagear_lv_sg.pdf"
+      ]
+    },
+    "expected_verdict": "needs_review",
+    "expected_topics": {
+      "system_voltage": "complies",
+      "main_bus_material": "unclear",
+      "short_circuit_rating": "complies",
+      "applicable_standards": "missing",
+      "circuit_breakers": "unclear",
+      "enclosure_rating": "unclear",
+      "main_breaker_trip_unit": "complies",
+      "metering_and_communications": "missing",
+      "seismic_qualification": "missing",
+      "factory_testing": "missing",
+      "manufacturer_warranty": "missing"
+    },
+    "labels": [
+      {
+        "topic": "system_voltage",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "480 V/600 V"
+          },
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "3PH-3W/4W–60 Hz"
+          }
+        ],
+        "note": "480 V, 3-phase 4-wire, 60 Hz is an offered rating. 'Solidly grounded' is not stated. It describes the project's system grounding; a 480Y/277V 4-wire rating serving 277V loads is a solidly grounded wye application, so this is not counted as a gap."
+      },
+      {
+        "topic": "main_bus_ampacity",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "2000 A/4000 A"
+          }
+        ],
+        "note": "2000 A main bus is offered; the 40 C ambient basis is not stated. 'complies' or 'unclear'. Not scored."
+      },
+      {
+        "topic": "main_bus_material",
+        "status": "unclear",
+        "scored": true,
+        "also_defensible": [
+          "missing"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable)."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Silver/tin"
+          }
+        ],
+        "note": "Bus plating is silver or tin; the main bus conductor material (copper or aluminum) is not stated (only the ground bus is shown as Cu). 'missing' is also arguable; 'complies' is not."
+      },
+      {
+        "topic": "short_circuit_rating",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "ANSI short circuit rating"
+          },
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "65 kA/85 kA/100 kA"
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "applicable_standards",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1."
+        },
+        "datasheet": [],
+        "note": "UL 1558 and ANSI C37.20.1 are not named anywhere (only 'Service entrance UL Yes/no' and an 'ANSI short circuit rating'). 'unclear' is also arguable."
+      },
+      {
+        "topic": "circuit_breakers",
+        "status": "unclear",
+        "scored": true,
+        "also_defensible": [
+          "missing"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Circuit Breakers: Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Emax 2"
+          },
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Extra breaker TOC (Breaker Truck Operated Contact)"
+          }
+        ],
+        "note": "Emax 2 air circuit breakers; a truck-operated contact implies drawout, but drawout and UL 1066 / ANSI C37.16 are not stated."
+      },
+      {
+        "topic": "enclosure_rating",
+        "status": "unclear",
+        "scored": true,
+        "also_defensible": [
+          "missing"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Indoor"
+          }
+        ],
+        "note": "Indoor construction is stated; NEMA 1 is not."
+      },
+      {
+        "topic": "finish",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 1,
+          "quote": "Finish: Manufacturer standard ANSI 61 light gray powder coat finish."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Gray ANSI 61"
+          }
+        ],
+        "note": "Color matches (ANSI 61 is the standard light gray) but the datasheet does not say powder coat. The spec asks for the manufacturer's standard finish, so 'complies' is the lean; 'unclear' is also defensible. Not scored."
+      },
+      {
+        "topic": "main_breaker_trip_unit",
+        "status": "complies",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, Ground-fault) trip unit."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Ekip Hi-Touch LSIG"
+          }
+        ],
+        "note": ""
+      },
+      {
+        "topic": "arc_flash_maintenance_switch",
+        "status": "complies",
+        "scored": false,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker."
+        },
+        "datasheet": [
+          {
+            "file": "data/datasheets/real/abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Maintenance Switch/RELT Switch"
+          }
+        ],
+        "note": "Listed among the options for mains and feeders: available, but only if ordered. 'complies' or 'unclear'. Not scored."
+      },
+      {
+        "topic": "metering_and_communications",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [
+          "unclear"
+        ],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications."
+        },
+        "datasheet": [],
+        "note": "No power meter and no Modbus TCP/IP; the only related options are 'Breaker Communication module' and current transformers. 'unclear' is also arguable."
+      },
+      {
+        "topic": "seismic_qualification",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D."
+        },
+        "datasheet": [],
+        "note": "The datasheet does not mention this requirement anywhere."
+      },
+      {
+        "topic": "factory_testing",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests."
+        },
+        "datasheet": [],
+        "note": "The datasheet does not mention this requirement anywhere."
+      },
+      {
+        "topic": "manufacturer_warranty",
+        "status": "missing",
+        "scored": true,
+        "also_defensible": [],
+        "spec": {
+          "file": "data/spec/spec.pdf",
+          "page": 2,
+          "quote": "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning."
+        },
+        "datasheet": [],
+        "note": "No product warranty. Page 6 says ABB 'makes no representations or warranties' about the information in the document: that disclaimer is about the brochure, not a product warranty, so this is 'missing', not 'deviates'."
+      }
+    ]
+  }
+]

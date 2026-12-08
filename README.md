@@ -1,22 +1,64 @@
-# HussHussHuss: Kaya AI Grand Challenge (Track 03)
+# HussHussHuss: Kaya AI Grand Challenge (Track 03, Vertical Agents)
 
-Procurement expert agents that Kaya's agent Amber can call. Each agent reads project documents, returns JSON in one shared format, cites the exact page and quote behind every answer, and hands uncertain answers to a person.
+Seven procurement specialist agents that Kaya's agent Amber can call over MCP. Each one does one job and works on its own from project documents. It also takes the other agents' outputs when they exist, so together they check a whole equipment package: the spec, the bids, lead times, delivery, the schedule, supplier questions and alternatives.
 
-**Round 1 deadline:** Sunday 6 Dec 2026, 11:45pm IST.
+Every answer is JSON in one shared format (`shared/schemas.py`). It cites the exact document, page (or CSV line) and quote it came from, and the quote is checked against the document. Every answer has a confidence score and goes to a person when the agent is not sure. No agent invents vendors, products, model numbers or sources.
 
-## Who owns what
+## The agents
 
-| Agent | Owner | Folder | Uses an AI model? |
-| --- | --- | --- | --- |
-| Spec Compliance Checker | Kasak | `agents/spec_compliance/` | Yes |
-| Bid Leveler | Aditya | `agents/bid_leveler/` | Yes |
-| Delivery Risk Checker | Aditi | `agents/delivery_risk/` | No (date math for now) |
-| Product Discovery: finds alternative products in the local datasheet catalog | Kasak | `agents/product_discovery/` | No, but it runs the spec compliance agent on each candidate |
-| Clarification Drafter: vendor questions from the other agents' gaps | Kasak | `agents/clarification_drafter/` | No |
-| Lead Time Predictor: realistic lead-time range (P10/P50/P90) and what drives it | Aditya, Kasak | `agents/lead_time/` | No |
-| Schedule Impact Simulator: what late deliveries do to the milestones (critical path + Monte Carlo) | Aditya | `agents/schedule_impact/` | No |
+| # | Agent (MCP tool) | What it does | On its own it reads | Also uses, when they exist | AI model |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Spec compliance (`check_spec_compliance`) | Checks a vendor datasheet against every spec requirement: complies, deviates, missing or unclear, citing both documents | spec PDF, datasheet PDFs | | Gemini 2.5 Flash |
+| 2 | Bid leveler (`level_bids`) | Puts bids on the same scope, prices what each one leaves out, finds risky terms and recommends a bid with reasons | bid files (PDF or text) | spec verdicts and datasheets from 1 | Gemini 2.5 Flash |
+| 3 | Lead-time predictor (`predict_lead_time`) | Gives a P10/P50/P90 lead-time range and what drives it, and checks vendor quotes against the market | item list, public market table | quoted lead times from 2 | none |
+| 4 | Delivery risk (`check_delivery_risk`) | Compares when each item arrives with when it is needed, for placed orders and for bids | purchase orders, need-by dates | the bids and the pick from 2 | none |
+| 5 | Schedule impact (`simulate_schedule_impact`) | Critical path plus Monte Carlo: the chance each milestone is on time, and the item driving any delay | project activities | arrival windows from 4 | none |
+| 6 | Clarification drafter (`draft_clarifications`) | Turns missing, unclear and contradictory items into supplier emails for the buyer to approve | findings from other agents (live or saved JSON) | findings from 1, 2 and 4 | none |
+| 7 | Product discovery (`discover_alternatives`) | Finds real equivalent products in a local datasheet catalog and runs agent 1 on each one | spec PDF, catalog PDFs | the failed vendor from 1, lateness and need-by date from 4 | Gemini 2.5 Flash (through agent 1) |
 
-Work only in your own folder. Changes to `shared/` affect everyone, so tell the team first.
+`run_procurement_chain` runs them all in order, each output feeding the next, and returns a one-page decision memo with a linked audit trail. Cost and time per run: see [Model and cost](#model-and-cost).
+
+## Try it
+
+After [Setup](#setup):
+
+```bash
+python scripts/amber_demo.py      # demo dashboard at http://127.0.0.1:8765
+python mcp_server.py              # the MCP server Amber connects to (stdio)
+```
+
+The dashboard calls the agents through the MCP server. Press **Run all agents**, or run any agent on its own. Agents 1, 2 and 7 call Gemini, so for them the page can load a saved real run (from `data/demo/`, not edited) or run them live with your key. The other agents run live every time. **How agents connect** cuts one link at a time and runs the downstream agent again without that input. For a deployment that sends no data to a cloud AI service, see [Private deployment](#private-deployment).
+
+## Each agent works on its own, and better together
+
+Kaya's brief asks for specialists that each work on their own and whose outputs feed each other. Every upstream input is optional: without it an agent still answers from its own documents, and says what it could not check. Measured on the demo package (480V switchgear, `data/bids/case_05`), cutting one link at a time:
+
+| Link | With it | Without it |
+| --- | --- | --- |
+| 1 Spec → 2 Bids | V-C recommended ($200,048 leveled); V-A left out because it fails the spec | V-A recommended ($186,984): the vendor that fails the spec would win |
+| 2 Bids → 3 Lead time | each vendor's quoted lead time checked against the market: all 3 within it | no quotes: a market-only range of 14.4 to 60.6 weeks, sent to a person |
+| 2 Bids → 4 Delivery | all 3 switchgear bids checked: 115, 129 and 143 days late | only placed orders checked; the switchgear has none yet |
+| 4 Delivery → 5 Schedule | "Permanent power energized": 0% chance on time, likely 125 days late | 100% on time: it can only assume planned delivery dates |
+| 1, 2, 4 → 6 Emails | 12 supplier questions | 8 without spec, 7 without bids, 9 without delivery |
+
+The demo dashboard shows the same thing live: cut a link and the downstream agent runs again without it. Product discovery (7) uses agents 1 and 4 to decide why it is searching and by when the product is needed.
+
+## Accuracy
+
+"Blind" below means the test documents and answer keys were written by an independent AI assistant that had not seen the agent's code, prompts or outputs, and the agent was run on them once, with no changes before or after. The practice scores use cases we wrote while building the agents, so they are less telling.
+
+| Agent | Test | Result |
+| --- | --- | --- |
+| 1 Spec compliance | Blind: 5 datasheets (3 synthetic, the real Siemens WL and ABB ReliaGear), every requirement labeled from the documents (`data/spec/eval/`) | 3/5 verdicts and 45/58 requirements right. Vendor B: it said passes, the key says needs review (drawout breakers are never stated). Vendor C: it said needs review, the key says fails (Modbus only through an optional module; the key's author calls this one debatable). 1 quote not found in its document, so it went to a person |
+| 2 Bid leveler | Blind: case 6, a 1000 kW generator with 7 traps | 80/81 checks right; it took one bid's stated total instead of its itemized prices, and still made the right pick and sent it to a person |
+| 2 Bid leveler | Practice: cases 1-5 | 211/212 facts, 183/183 quotes found in the bids (details below) |
+| 3 Lead-time predictor | 19 published figures held out from its market table | 15/19 (79%) fall inside its P10-P90 range, close to the 80% honest ranges should hold (was 11/19, 58%, before we calibrated how wide ranges are, using the market table only). The price: wider ranges (median 101 weeks, was 57) |
+| 4 Delivery risk | Blind: 9 data-center items with hand-worked arrival dates (late, partly late, on time, blank lead time, no PO, cancelled and replacement PO, received, future order date, arrival exactly on the need-by date) (`data/delivery_eval/`) | 45/46 checks (40/46 strict; 5 differences were conventions written down before the run, such as reporting slack as negative days late). All 18 arrival dates right. One real difference: it calls an item medium risk when its latest arrival is within 14 days of need-by, a buffer the README didn't mention |
+| 5 Schedule impact | 2 schedules with answers worked out by hand by someone who hadn't read the code | 35/35 checks |
+| 6 Clarification drafter | No accuracy score: what to ask a supplier has no single right answer. 17 unit tests check it asks about every gap, ranks blocking ones first, cites its source and never sends | not scored |
+| 7 Product discovery | Blind: its saved case 5 run against the same answer keys for the two real datasheets it checked | both verdicts right ("needs review", so no full match); 16/21 requirements agree. It said "complies" in 3 places the key says "unclear", and missed the applicable-standards requirement |
+
+Every quote in every output is checked against its document; one that can't be found is flagged for a person, never passed off as true.
 
 ## Setup
 
@@ -93,6 +135,8 @@ Delivery risk CSV columns:
 - `schedule.csv`: `item_id,need_by_date`
 - `orders.csv`: `po_id,item_id,vendor_id,order_date,lead_time_weeks_min,lead_time_weeks_max`, plus optional `received_date` and `status` (`cancelled` rows are ignored)
 
+Risk: high if the earliest arrival is after the need-by date, medium if only the latest arrival is, or if the latest arrival is within `buffer_days` (default 14) of it, otherwise low. An open order that is past its arrival window or its need-by date, and not received, is high.
+
 The delivery risk agent can also check bids for an item that isn't ordered yet, using the bid leveler's output (`orders_path` is then optional):
 
 ```json
@@ -116,7 +160,7 @@ Tools: `check_spec_compliance`, `level_bids`, `check_delivery_risk`, `discover_a
 
 ## Lead time predictor and schedule simulator accuracy
 
-- Lead time predictor, `python -m agents.lead_time.eval`: on 19 published figures held out from its market table, 11 (58%) fall inside its P10-P90 and 14 (74%) overlap it; honest ranges would hold about 80%. Published sources disagree widely, so a market-only range always goes to a person. How the table was built and checked: `data/lead_times/README.md`.
+- Lead time predictor, `python -m agents.lead_time.eval`: on 19 published figures held out from its market table, 15 (79%) fall inside its P10-P90 and 15 (79%) overlap it; honest ranges would hold about 80%. Before 8 Dec it held 11 (58%): its ranges were too narrow. `python -m agents.lead_time.calibrate` sets how wide they are using only the market table (leave one source out, smallest spread that holds 80%), so the held-out figures played no part in it. Published sources disagree widely, so ranges are wide (median 101 weeks) and a market-only range always goes to a person. How the table was built and checked: `data/lead_times/README.md`.
 - Schedule impact simulator, `python -m agents.schedule_impact.eval`: 35/35 checks on two schedules whose answers were worked out by hand by someone who hadn't read the agent's code (`data/schedule/holdout_case_*`).
 
 Both use no AI model: cost $0, under a second per run (the simulator takes about 1.5 s at 5,000 runs).
@@ -132,14 +176,15 @@ Scored with `python -m agents.bid_leveler.eval data/bids/case_0*` against hand-w
 | 3 | A revision letter that only changes some terms (and prices startup as an adder), contradictions between pages | 43/43, 41/41 | 40/43, 42/42: **wrong winner** (misread V-H's startup as excluded) |
 | 4 | Different equipment (UPS), a failed spec check, a hidden instruction aimed at AI, a near tie | 39/40, 34/34: one risky term missed | 38/40, 33/33: right decision, two terms misread |
 | 5 | Bids for the same products as the spec agent's test datasheets: a vendor that fails spec, one that needs review, tax included in one bid but not another, model numbers checked against the datasheets | 43/43, 35/35 | not run |
+| 6 (blind) | A 1000 kW generator, written by an independent assistant that had not seen the agent: a cheapest bid that isn't cheapest once its own adders are counted, Ex Works fine print, a total line that disagrees with the itemized prices, a 10-day validity, escalation, a decoy option | 43/44, 37/37: took V-P's stated total ($427,900) instead of its itemized prices ($437,900), which its terms say govern; the right pick (V-N) and handoff anyway | not run |
 
-- Gemini 2.5 Flash: one run per case on 2026-12-05, with every fix in this README. It is not the team default (`gemini-4-hydrogen`), whose free-tier limit was used up that day; Hydrogen has not been measured on this version. Google no longer lists a price for 2.5 Flash, so its `cost_usd` shows 0.
+- Gemini 2.5 Flash (the default model): one run per case, cases 1-5 on 2026-12-05 and case 6 on 2026-12-08, with every fix in this README. Runs saved before 8 Dec show `cost_usd` 0 because 2.5 Flash had no price in our table then; it now uses the last published price (see Model and cost).
 - Groq: measured before the model-number and tax checks were added. It is noticeably less reliable than Gemini on these cases: one wrong winner in four. Use it only when Gemini's daily limit is used up, and check its decisions.
 - Answers vary between runs of the same model. One Groq run of case 2 picked the wrong winner because PDF tables lost their columns; tables are now read row by row, and later runs got case 2's scope right. Report the worst of several runs, not the best.
 - Every quote in every output was found in its bid. The check ignores case and spacing and allows tiny wording differences (90% the same); a quote that carries a number must match exactly, and the number must be in it. A quote that drops or adds a "not" doesn't count either: one copied from just after a negation ("Included: offloading" from "Not included: offloading") or cut from inside a word ("compliant" from "non-compliant") is rejected. A quote that isn't found is never passed off as true: the finding is flagged for a person.
 - In all five cases the top bids are closer together than the cost of the items they don't price, so the agent hands the decision to a person and drafts the vendor emails. The answer keys expect that.
 - A run costs about $0.01–0.04 at paid-tier prices ($0 on the free tiers).
-- We wrote these cases while building the agent (case 5 after the model-number and tax checks), so treat this as a practice score. The honest test is a case written by someone who hasn't seen the agent's instructions.
+- We wrote cases 1 to 5 while building the agent (case 5 after the model-number and tax checks), so treat them as a practice score. Case 6 is the honest test: written by someone who hadn't seen the agent's instructions, run once on 8 Dec 2026 (Gemini 2.5 Flash, 19.8 s, $0.0092 at paid-tier prices), with no changes to the agent before or after.
 
 ## Repo layout
 
@@ -150,12 +195,13 @@ shared/
   documents.py   load(): reads PDF, CSV and text files as numbered pages
   proof.py       verify(): checks every quote exists in its document, flags the rest for a person
   highlight.py   makes PDF copies of cited documents with each verified quote highlighted
-agents/
-  spec_compliance/agent.py
-  bid_leveler/agent.py   bid_leveler/eval.py (scores it against answer keys)   bid_leveler/report.py (visual report)
-  bid_leveler/demo.py    step-by-step walkthrough of one run, from input to output
-  delivery_risk/agent.py
-data/            spec, datasheets, bids, schedule
+agents/            one folder per agent: agent.py, tests/, and eval.py where it has an accuracy score
+  spec_compliance/  bid_leveler/  lead_time/  delivery_risk/  schedule_impact/
+  clarification_drafter/  product_discovery/
+mcp_server.py      the MCP server: one tool per agent, plus run_procurement_chain
+scripts/
+  amber_demo.py    the demo dashboard (amber_demo.html), calling the agents through the MCP server
+data/              spec, datasheets, bids, schedule, market lead times, answer keys, saved demo runs
 ```
 
 ## How every agent works
@@ -174,34 +220,73 @@ data/            spec, datasheets, bids, schedule
 
 ## Data
 
-Only public documents or files we write ourselves; no confidential client data. Put files in `data/` and record where each one came from (link or "written by us") in this README before submitting.
+Only public documents or files we wrote ourselves; no confidential client data.
 
 - `data/bids/case_01/` to `case_04/`: written by us (synthetic bids from fictional companies, each with an answer key in `expected.json` that lists its traps).
 - `data/bids/case_05/`: written by us. Synthetic bids for the same fictional products as the synthetic datasheets `data/datasheets/vendor_a.pdf` to `vendor_c.pdf` (written by Kasak for the spec compliance agent), so the two agents can be tested together on matching documents. Its `spec_verdicts` are what the spec compliance agent returned for those datasheets.
 
+- `data/bids/case_06/`: a blind test case (a 1000 kW generator, three fictional bidders) and its answer key, written by an independent AI assistant that had not seen the bid leveler's code, prompts or outputs. Its traps are listed in its README.
+- `data/spec/spec.pdf` and `data/datasheets/vendor_a.pdf` to `vendor_c.pdf`: written by us (synthetic, modeled on CSI MasterFormat Section 26 23 00), generated by `agents/spec_compliance/tests/generate_sample_pdfs.py`.
+- `data/datasheets/real/`: public manufacturer documents (Siemens Type WL, ABB ReliaGear LV SG), with links in `SOURCES.md`. Product discovery searches these.
+- `data/delivery_eval/case_01/`: a blind delivery risk case (fictional items and orders) with a hand-worked answer key, by the same independent assistant; score it with `python data/delivery_eval/score.py data/delivery_eval/case_01`.
+- `data/spec/eval/cases.json`: answer keys for the spec compliance agent on all five datasheets above, labeled from the documents by the same independent assistant. See its README.
+- `data/demo/`: real outputs of our agents saved for the demo page (not edited), and the demo's purchase orders. See its README.
 - `data/lead_times/market.csv` and `holdout.csv`: public web pages, one row per figure with its link, date and exact sentence; see `data/lead_times/README.md`.
 - `data/schedule/activities.csv`, `orders.csv`, `schedule.csv` and `holdout_case_*`: written by us (a sample data-center schedule and orders).
 
 ## Model and cost
 
-Cost and time per run, measured on our own runs (the `time_seconds` and `model` each output reports):
+Every output reports its `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost at the model's paid-tier price; we ran on the free tier and paid $0. Measured on our own runs:
 
-| Agent | AI model | Time per run (measured) | Cost per run |
+| Agent | AI model | Time per run (measured) | Cost per run at paid-tier prices |
 | --- | --- | --- | --- |
-| Spec Compliance Checker | Gemini 2.5 Flash | 13-28 s per datasheet (4 runs, 5-6 Dec) | $0 on the free tier |
-| Bid Leveler | Gemini 2.5 Flash | 5-6 s per bid package (cases 1 and 5, 5 Dec) | $0 on the free tier |
-| Product Discovery | Gemini 2.5 Flash (through the spec checker, once per shortlisted product) | 97 s for case 5 with 2 shortlisted products (6 Dec) | $0 on the free tier |
-| Delivery Risk Checker | none | under 0.1 s | $0 |
-| Clarification Drafter | none | 0.6 s | $0 |
-| Lead Time Predictor | none | under 0.1 s for 5 items | $0 |
-| Schedule Impact Simulator | none | about 1.5 s at 5,000 simulations | $0 |
-| Full chain (`run_procurement_chain`) | as above | about the sum of the agents it calls; the spec checks dominate | $0 on the free tier |
+| Spec compliance | Gemini 2.5 Flash | 13-60 s per 2-page datasheet; 45 s for the 6-page ABB bulletin and 186 s for the 46-page Siemens catalog (8 Dec) | $0.014-0.015 per datasheet up to 6 pages; $0.028 for the 46-page catalog (8 Dec) |
+| Bid leveler | Gemini 2.5 Flash | 5-27 s per bid package (cases 1, 5 and 6, 5-8 Dec) | about $0.009 (case 5 on its own: $0.0087; case 6: $0.0092) |
+| Product discovery | Gemini 2.5 Flash, through the spec checker once per shortlisted product | 97 s for case 5 with 2 shortlisted products (6 Dec) | about one spec check per product; not measured at a price |
+| Lead-time predictor | none | about 0.02 s per call, plus about 1 s to load on first use | $0 |
+| Delivery risk | none | under 0.1 s | $0 |
+| Schedule impact | none | about 0.2 s at 500 simulations, 1.5 s at 5,000 | $0 |
+| Clarification drafter | none | under 1 s | $0 |
+| Full chain (`run_procurement_chain`) | as above | about the sum of the agents it calls; the spec checks dominate | about the sum of the AI agents |
 
-Times depend on the model's response time, so treat them as rough. On the paid tier the AI agents would cost money: the outputs report `cost_usd` from the price table in `shared/llm.py`, but Google no longer lists a price for Gemini 2.5 Flash, so our measured runs show 0 and we have not measured a paid-tier cost.
+Times depend on the model provider's response time, so treat them as rough.
 
-Default model: `gemini-4-hydrogen` on the Gemini free tier, set in `.env` as `KAYA_MODEL`. The free tier allows only **20 requests per day per key for each model** (Hydrogen and Flash each have their own 20; a full bid leveler test of all 4 cases uses about 14). Flash is about 8 times faster. To use it, set `KAYA_MODEL=gemini-3.8-flash` in `.env`, or run one command with `KAYA_MODEL=gemini-3.8-flash python -m ...`. If both Gemini limits are used up, use Groq's free tier instead (1,000 requests a day): get a key at https://console.groq.com/keys, put it in `.env` as `GROQ_API_KEY=...`, and set `KAYA_MODEL=groq/openai/gpt-oss-120b`. It is less accurate than Gemini on our test cases (see Bid leveler accuracy), so check its decisions. A model missing from the price table in `shared/llm.py` (such as `gemini-2.5-flash`, which Google no longer lists) reports `cost_usd` 0 with a warning; that is not its real cost. Every output reports `model`, `time_seconds` and `cost_usd`. `cost_usd` is what the run would cost on the paid tier (Hydrogen: $1.50 input / $7.50 output per million tokens); on the free tier we pay $0.
+**Model.** The default is `gemini-2.5-flash` (set `KAYA_MODEL` in `.env`), because every result in this README was measured with it. Google no longer lists its price, so `shared/llm.py` uses the last published one ($0.30 per million input tokens, $2.50 per million output tokens), with a link to the archived price page. The Gemini free tier allows about 20 requests per day per key for each model. Other options: `gemini-4-hydrogen` (stronger, $1.50 / $7.50, not yet measured on this version) or `gemini-3.8-flash` ($0.75 / $3.75), each with its own daily limit; Groq's free tier with `KAYA_MODEL=groq/openai/gpt-oss-120b` and `GROQ_API_KEY` (1,000 requests a day, less accurate on our bid cases; see Bid leveler accuracy); or an open-weight model on your own server (see Private deployment).
 
-## Git workflow
+## Private deployment
+
+Some customers can't send drawings, specs or bids to a cloud AI service. There are two parts to this:
+
+- **The four agents without AI** (lead time, delivery risk, schedule impact, clarification drafter) never call a model. They only read local files, so no data leaves the machine they run on.
+- **The three AI agents** (spec compliance, bid leveler, product discovery) can use an open-weight model on a server the customer controls instead of Gemini. Run [Ollama](https://ollama.com) on that server, then set:
+
+  ```
+  KAYA_MODEL=ollama/<model>        # e.g. ollama/llama3:latest
+  OLLAMA_HOST=http://<server>:11434
+  ```
+
+  Every prompt and document then goes only to that server, and no API key is needed. The reply must match the same JSON schema as with Gemini, so the outputs, quotes and confidence checks work the same way. Runs report `cost_usd` 0, because there is no per-token charge; the server's own cost is not counted.
+
+What we checked: the code sends requests to `OLLAMA_HOST` and reads the replies correctly, tested against a stand-in server on 8 Dec. What we haven't checked: accuracy and speed with any open-weight model. Our 8 GB laptops are too small to run one alongside the rest, so every accuracy number in this README is for Gemini 2.5 Flash only. Measure a model on the eval cases before using it for real decisions.
+
+## For the team
+
+Who owns what:
+
+| Agent | Owner | Folder | Uses an AI model? |
+| --- | --- | --- | --- |
+| Spec Compliance Checker | Kasak | `agents/spec_compliance/` | Yes |
+| Bid Leveler | Aditya | `agents/bid_leveler/` | Yes |
+| Delivery Risk Checker | Aditi | `agents/delivery_risk/` | No (date math for now) |
+| Product Discovery: finds alternative products in the local datasheet catalog | Kasak | `agents/product_discovery/` | No, but it runs the spec compliance agent on each candidate |
+| Clarification Drafter: vendor questions from the other agents' gaps | Kasak | `agents/clarification_drafter/` | No |
+| Lead Time Predictor: realistic lead-time range (P10/P50/P90) and what drives it | Aditya, Kasak | `agents/lead_time/` | No |
+| Schedule Impact Simulator: what late deliveries do to the milestones (critical path + Monte Carlo) | Aditya | `agents/schedule_impact/` | No |
+
+Work only in your own folder. Changes to `shared/` affect everyone, so tell the team first.
+
+
+Git workflow:
 
 - Make a branch for your agent: `git checkout -b kasak/spec-compliance` (or `aditya/bid-leveler`, `aditi/delivery-risk`).
 - Commit often; open a pull request into `main` when your agent runs.

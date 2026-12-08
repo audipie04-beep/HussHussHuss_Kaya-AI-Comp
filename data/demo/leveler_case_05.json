@@ -1,0 +1,862 @@
+{
+  "agent": "bid_leveler",
+  "run_id": "bid_leveler_20261205_221850_9219",
+  "project_id": "alpha",
+  "item_id": "SWGR-480V-01",
+  "findings": [
+    {
+      "finding_id": "F-1",
+      "topic": "V-A/price",
+      "status": "complies",
+      "expected": null,
+      "found": "USD 176,400.00",
+      "explanation": "Base price USD 176,400.00.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Total price: $176,400.00 USD, FOB factory.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-2",
+      "topic": "V-A/lead_time",
+      "status": "complies",
+      "expected": null,
+      "found": "26 to 28 weeks",
+      "explanation": "Lead time 26 to 28 weeks.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Lead time: 26 to 28 weeks after approval of drawings.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-3",
+      "topic": "V-A/freight",
+      "status": "deviates",
+      "expected": "delivery to the jobsite included",
+      "found": "Freight to the jobsite is not included.",
+      "explanation": "Not clearly included and this bid gives no price; estimated at USD 5,292.00 (rule of thumb: 3.0% of base price; no bid prices it). Tested at zero and double.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Freight to the jobsite is not included.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-4",
+      "topic": "V-A/offloading",
+      "status": "deviates",
+      "expected": "offloading, rigging and setting in place included",
+      "found": "Offloading and rigging by others.",
+      "explanation": "Not clearly included and this bid gives no price; estimated at USD 2,646.00 (rule of thumb: 1.5% of base price; no bid prices it). Tested at zero and double.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Offloading and rigging by others.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-5",
+      "topic": "V-A/startup_testing",
+      "status": "complies",
+      "expected": "field startup and testing by the manufacturer included",
+      "found": "Factory startup and testing: one (1) trip, two (2) days on site",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Factory startup and testing: one (1) trip, two (2) days on site",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-6",
+      "topic": "V-A/training",
+      "status": "missing",
+      "expected": "training for the owner's staff included",
+      "found": "Not mentioned in the bid.",
+      "explanation": "Not clearly included and this bid gives no price; estimated at USD 882.00 (rule of thumb: 0.5% of base price; no bid prices it). Tested at zero and double. Ask the vendor to confirm.",
+      "confidence": 0.75,
+      "needs_human": false,
+      "evidence": []
+    },
+    {
+      "finding_id": "F-7",
+      "topic": "V-A/spare_parts",
+      "status": "deviates",
+      "expected": "spare parts or spare fuses included",
+      "found": "Spare parts are not included.",
+      "explanation": "Not clearly included and this bid gives no price; estimated at USD 1,764.00 (rule of thumb: 1.0% of base price; no bid prices it). Tested at zero and double.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Spare parts are not included.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-8",
+      "topic": "V-A/warranty",
+      "status": "complies",
+      "expected": "manufacturer's warranty included",
+      "found": "3-year limited parts and labor warranty from shipment date",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Warranty: 3-year limited parts and labor warranty from shipment date",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-9",
+      "topic": "V-A/taxes",
+      "status": "deviates",
+      "expected": "sales and use tax included",
+      "found": "Sales and use taxes are not included.",
+      "explanation": "Not clearly included; not priced, check it separately.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Sales and use taxes are not included.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-10",
+      "topic": "V-A/escalation",
+      "status": "deviates",
+      "expected": null,
+      "found": "Prices are subject to a metals adjustment at time of shipment.",
+      "explanation": "Prices are subject to a metals adjustment at time of shipment. This shifts cost or risk to the buyer.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Prices are subject to a metals adjustment at time of shipment.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-11",
+      "topic": "V-A/payment",
+      "status": "complies",
+      "expected": null,
+      "found": "Payment terms: net 30 days.",
+      "explanation": "Payment terms: net 30 days.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "Payment terms: net 30 days.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-12",
+      "topic": "V-A/validity",
+      "status": "complies",
+      "expected": null,
+      "found": "This proposal is valid for 30 days.",
+      "explanation": "This proposal is valid for 30 days.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-A-R0",
+          "file": "vendor_a.txt",
+          "page": 1,
+          "quote": "This proposal is valid for 30 days.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-13",
+      "topic": "V-B/price",
+      "status": "complies",
+      "expected": null,
+      "found": "USD 198,750.00",
+      "explanation": "Base price USD 198,750.00.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "Price: $198,750.00 USD, delivered to jobsite.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-14",
+      "topic": "V-B/lead_time",
+      "status": "complies",
+      "expected": null,
+      "found": "30 to 32 weeks",
+      "explanation": "Lead time 30 to 32 weeks.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "Lead time: 30 to 32 weeks after approved drawings.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-15",
+      "topic": "V-B/freight",
+      "status": "complies",
+      "expected": "delivery to the jobsite included",
+      "found": "Freight to the jobsite is included in the price",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Freight to the jobsite",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-16",
+      "topic": "V-B/offloading",
+      "status": "deviates",
+      "expected": "offloading, rigging and setting in place included",
+      "found": "Offloading, rigging and setting in place are not included",
+      "explanation": "Not clearly included and this bid gives no price; estimated at USD 2,981.25 (rule of thumb: 1.5% of base price; no bid prices it). Tested at zero and double.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Offloading, rigging and setting in place are not included.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-17",
+      "topic": "V-B/startup_testing",
+      "status": "complies",
+      "expected": "field startup and testing by the manufacturer included",
+      "found": "Field startup and testing by a factory technician is included",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Field startup and testing by a factory technician",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-18",
+      "topic": "V-B/training",
+      "status": "complies",
+      "expected": "training for the owner's staff included",
+      "found": "Eight (8) hours of owner training is included",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Eight (8) hours of owner training",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-19",
+      "topic": "V-B/spare_parts",
+      "status": "complies",
+      "expected": "spare parts or spare fuses included",
+      "found": "One (1) set of spare fuses is included",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- One (1) set of spare fuses",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-20",
+      "topic": "V-B/warranty",
+      "status": "complies",
+      "expected": "manufacturer's warranty included",
+      "found": "5 years parts and labor from commissioning",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Warranty: 5 years parts and labor from commissioning",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-21",
+      "topic": "V-B/taxes",
+      "status": "complies",
+      "expected": "sales and use tax included",
+      "found": "Price includes state and local sales tax",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "Price includes state and local sales tax.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-22",
+      "topic": "V-B/validity",
+      "status": "complies",
+      "expected": null,
+      "found": "Quotation valid for 60 days",
+      "explanation": "Quotation valid for 60 days",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Quotation valid for 60 days.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-23",
+      "topic": "V-B/payment",
+      "status": "complies",
+      "expected": null,
+      "found": "Payment terms are net 30 days",
+      "explanation": "Payment terms are net 30 days",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Payment: net 30 days.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-24",
+      "topic": "V-B/other",
+      "status": "complies",
+      "expected": null,
+      "found": "Prices are firm",
+      "explanation": "Prices are firm",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-B-R0",
+          "file": "vendor_b.txt",
+          "page": 1,
+          "quote": "- Prices are firm.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-25",
+      "topic": "V-C/price",
+      "status": "complies",
+      "expected": null,
+      "found": "USD 189,900.00",
+      "explanation": "Base price USD 189,900.00.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Price: $189,900.00 USD, freight included to jobsite.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-26",
+      "topic": "V-C/lead_time",
+      "status": "complies",
+      "expected": null,
+      "found": "28 to 30 weeks",
+      "explanation": "Lead time 28 to 30 weeks.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Lead time: 28 to 30 weeks after approved drawings.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-27",
+      "topic": "V-C/freight",
+      "status": "complies",
+      "expected": "delivery to the jobsite included",
+      "found": "freight included to jobsite",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "freight included to jobsite.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-28",
+      "topic": "V-C/offloading",
+      "status": "deviates",
+      "expected": "offloading, rigging and setting in place included",
+      "found": "offloading and rigging are not included",
+      "explanation": "Not clearly included and this bid gives no price; estimated at USD 2,848.50 (rule of thumb: 1.5% of base price; no bid prices it). Tested at zero and double.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Offloading and rigging are not included.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-29",
+      "topic": "V-C/startup_testing",
+      "status": "deviates",
+      "expected": "field startup and testing by the manufacturer included",
+      "found": "Field startup and testing by a factory technician is not included; can be added for an extra price.",
+      "explanation": "Not in the base price; the bid prices it at USD 5,400.00, which is added.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Field startup and testing by a factory technician is not included; it can be added for $5,400.00.",
+          "verified": true
+        },
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "$5,400.00.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-30",
+      "topic": "V-C/training",
+      "status": "complies",
+      "expected": "training for the owner's staff included",
+      "found": "Four hours of owner training included",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Four (4) hours of owner training",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-31",
+      "topic": "V-C/spare_parts",
+      "status": "missing",
+      "expected": "spare parts or spare fuses included",
+      "found": "",
+      "explanation": "Not clearly included and this bid gives no price; estimated at USD 1,899.00 (rule of thumb: 1.0% of base price; no bid prices it). Tested at zero and double. Ask the vendor to confirm.",
+      "confidence": 0.75,
+      "needs_human": false,
+      "evidence": []
+    },
+    {
+      "finding_id": "F-32",
+      "topic": "V-C/warranty",
+      "status": "complies",
+      "expected": "manufacturer's warranty included",
+      "found": "Standard manufacturer's warranty included",
+      "explanation": "Included in the price.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Standard manufacturer's warranty",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-33",
+      "topic": "V-C/taxes",
+      "status": "deviates",
+      "expected": "sales and use tax included",
+      "found": "Sales tax is not included",
+      "explanation": "Not clearly included; not priced, check it separately.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Sales tax is not included.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-34",
+      "topic": "V-C/validity",
+      "status": "complies",
+      "expected": null,
+      "found": "Quote valid for 45 days",
+      "explanation": "Quote valid for 45 days",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Quote valid for 45 days.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-35",
+      "topic": "V-C/payment",
+      "status": "deviates",
+      "expected": null,
+      "found": "25% with order, balance net 30 days",
+      "explanation": "25% with order, balance net 30 days This shifts cost or risk to the buyer.",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Payment: 25% with order, balance net 30 days.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-36",
+      "topic": "V-C/escalation",
+      "status": "complies",
+      "expected": null,
+      "found": "Prices are firm through shipment",
+      "explanation": "Prices are firm through shipment",
+      "confidence": 0.9,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "BID-V-C-R0",
+          "file": "vendor_c.txt",
+          "page": 1,
+          "quote": "Prices are firm through shipment.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-37",
+      "topic": "recommendation",
+      "status": "unclear",
+      "expected": null,
+      "found": "V-C",
+      "explanation": "V-C has the lowest leveled price: USD 200,047.50 (base USD 189,900.00 plus its own prices for startup_testing plus estimates for offloading, spare_parts).",
+      "confidence": 0.5,
+      "needs_human": true,
+      "evidence": []
+    }
+  ],
+  "result": {
+    "bids": [
+      {
+        "vendor_id": "V-A",
+        "revision": 0,
+        "file": "vendor_a.txt",
+        "base_price": 176400.0,
+        "currency": "USD",
+        "quoted_adders": {},
+        "estimates": {
+          "freight": 5292.0,
+          "offloading": 2646.0,
+          "training": 882.0,
+          "spare_parts": 1764.0
+        },
+        "estimate_sources": {
+          "freight": "rule of thumb: 3.0% of base price; no bid prices it",
+          "offloading": "rule of thumb: 1.5% of base price; no bid prices it",
+          "training": "rule of thumb: 0.5% of base price; no bid prices it",
+          "spare_parts": "rule of thumb: 1.0% of base price; no bid prices it"
+        },
+        "leveled_price": 186984.0,
+        "leveled_price_low": 176400.0,
+        "leveled_price_high": 197568.0,
+        "scope": {
+          "freight": "excluded",
+          "offloading": "excluded",
+          "startup_testing": "included",
+          "training": "not_mentioned",
+          "spare_parts": "excluded",
+          "warranty": "included",
+          "taxes": "excluded"
+        },
+        "lead_time_weeks_min": 26.0,
+        "lead_time_weeks_max": 28.0,
+        "validity_days": 30,
+        "risky_terms": [
+          "escalation"
+        ],
+        "spec_verdict": "fails",
+        "model_numbers": [
+          "APX-LV2000-480"
+        ],
+        "carried_over": []
+      },
+      {
+        "vendor_id": "V-C",
+        "revision": 0,
+        "file": "vendor_c.txt",
+        "base_price": 189900.0,
+        "currency": "USD",
+        "quoted_adders": {
+          "startup_testing": 5400.0
+        },
+        "estimates": {
+          "offloading": 2848.5,
+          "spare_parts": 1899.0
+        },
+        "estimate_sources": {
+          "offloading": "rule of thumb: 1.5% of base price; no bid prices it",
+          "spare_parts": "rule of thumb: 1.0% of base price; no bid prices it"
+        },
+        "leveled_price": 200047.5,
+        "leveled_price_low": 195300.0,
+        "leveled_price_high": 204795.0,
+        "scope": {
+          "freight": "included",
+          "offloading": "excluded",
+          "startup_testing": "excluded",
+          "training": "included",
+          "spare_parts": "not_mentioned",
+          "warranty": "included",
+          "taxes": "excluded"
+        },
+        "lead_time_weeks_min": 28.0,
+        "lead_time_weeks_max": 30.0,
+        "validity_days": 45,
+        "risky_terms": [
+          "payment"
+        ],
+        "spec_verdict": "needs_review",
+        "model_numbers": [
+          "MRD-480-2000"
+        ],
+        "carried_over": []
+      },
+      {
+        "vendor_id": "V-B",
+        "revision": 0,
+        "file": "vendor_b.txt",
+        "base_price": 198750.0,
+        "currency": "USD",
+        "quoted_adders": {},
+        "estimates": {
+          "offloading": 2981.25
+        },
+        "estimate_sources": {
+          "offloading": "rule of thumb: 1.5% of base price; no bid prices it"
+        },
+        "leveled_price": 201731.25,
+        "leveled_price_low": 198750.0,
+        "leveled_price_high": 204712.5,
+        "scope": {
+          "freight": "included",
+          "offloading": "excluded",
+          "startup_testing": "included",
+          "training": "included",
+          "spare_parts": "included",
+          "warranty": "included",
+          "taxes": "included"
+        },
+        "lead_time_weeks_min": 30.0,
+        "lead_time_weeks_max": 32.0,
+        "validity_days": 60,
+        "risky_terms": [],
+        "spec_verdict": "passes",
+        "model_numbers": [
+          "CLP-SG2000C"
+        ],
+        "carried_over": []
+      }
+    ],
+    "recommended_vendor_id": "V-C",
+    "reasons": [
+      "V-C has the lowest leveled price: USD 200,047.50 (base USD 189,900.00 plus its own prices for startup_testing plus estimates for offloading, spare_parts).",
+      "Left out for failing spec compliance: V-A.",
+      "Runner-up: V-B at USD 201,731.25 (+0.8%).",
+      "V-B would beat V-C if the items it doesn't price (offloading) cost less than USD 1,297.50 together, if V-C's unpriced items cost what we estimate; we estimate USD 2,981.25.",
+      "V-C stays ahead of V-B only while the items it doesn't price (offloading, spare_parts) cost under USD 6,431.25 together, if V-B's unpriced items cost what we estimate; we estimate USD 4,747.50.",
+      "Prices come from the bids wherever a bid gives one; anything else is an estimate, labeled with its source and tested at zero and double."
+    ],
+    "revisions": [],
+    "allowance_rates": {
+      "freight": 0.03,
+      "offloading": 0.015,
+      "startup_testing": 0.04,
+      "training": 0.005,
+      "spare_parts": 0.01
+    },
+    "questions": [
+      {
+        "vendor_id": "V-B",
+        "affects_recommendation": true,
+        "questions": [
+          "Your bid excludes offloading, rigging and setting in place. What would it cost to add it?"
+        ],
+        "email": "Subject: SWGR-480V-01: questions about your bid (vendor_b.txt)\n\nHello,\n\nThank you for your bid for item SWGR-480V-01. Before we compare it with other bids, please answer the following:\n\n1. Your bid excludes offloading, rigging and setting in place. What would it cost to add it?\n\nA short reply or a revised bid is fine.\n\nRegards,\n[Your name]"
+      },
+      {
+        "vendor_id": "V-C",
+        "affects_recommendation": true,
+        "questions": [
+          "Your bid excludes offloading, rigging and setting in place. What would it cost to add it?",
+          "Does your price include spare parts or spare fuses? Your bid doesn't mention it. If not, what would it cost to add?",
+          "Please confirm your product's warranty and provide supporting datasheet documentation. The spec requires: \"Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning.\"",
+          "Please clarify your product's metering and communications so we can confirm compliance. Your submittal states: \"Communications: Digital meter included; Modbus TCP/IP available via optional communications module.\" (vendor_c.pdf p.2). The spec requires: \"Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications.\""
+        ],
+        "email": "Subject: SWGR-480V-01: questions about your bid (vendor_c.txt)\n\nHello,\n\nThank you for your bid for item SWGR-480V-01. Before we compare it with other bids, please answer the following:\n\nAbout your bid:\n\n1. Your bid excludes offloading, rigging and setting in place. What would it cost to add it?\n2. Does your price include spare parts or spare fuses? Your bid doesn't mention it. If not, what would it cost to add?\n\nAbout your product's compliance with the specification:\n\n3. Please confirm your product's warranty and provide supporting datasheet documentation. The spec requires: \"Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning.\"\n4. Please clarify your product's metering and communications so we can confirm compliance. Your submittal states: \"Communications: Digital meter included; Modbus TCP/IP available via optional communications module.\" (vendor_c.pdf p.2). The spec requires: \"Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications.\"\n\nA short reply or a revised bid is fine.\n\nRegards,\n[Your name]"
+      }
+    ],
+    "self_corrections": []
+  },
+  "overall_confidence": 0.5,
+  "needs_human": true,
+  "human_reason": "The winner depends on prices no bid gives: V-B could beat V-C once those items are priced; send the vendor questions first; V-B includes tax in the price but V-C excludes tax; add tax at the project's rate before comparing: V-C stays cheaper than V-B only if tax on its price is under 0.8%; V-C's spec compliance needs review. Check: recommendation",
+  "model": "gemini-2.5-flash",
+  "cost_usd": 0.0,
+  "time_seconds": 5.06
+}

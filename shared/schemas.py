@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Generic, Literal, TypeVar
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 Status = Literal["complies", "deviates", "missing", "unclear"]
 
@@ -19,6 +19,15 @@ class Evidence(BaseModel):
     page: int | None = None  # PDF/text page (1 = first page). For CSV files: the line number.
     quote: str  # exact text copied from the document
     verified: bool = False  # set by shared.proof.verify, never trusted from the model
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def location(self) -> str | None:
+        """Where the quote is, in words: "page 3" for PDFs and text files, "row 12" for CSV files.
+        A CSV's `page` is its line in the file, header = row 1, the way a spreadsheet numbers rows."""
+        if self.page is None:
+            return None
+        return f"{'row' if self.file.lower().endswith('.csv') else 'page'} {self.page}"
 
 
 class Finding(BaseModel):

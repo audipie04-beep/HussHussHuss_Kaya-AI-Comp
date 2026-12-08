@@ -60,10 +60,14 @@ Run `python -m agents.lead_time.eval` (prediction date 2026-12-06):
 
 | | Held-out figure inside P10-P90 | Ranges overlap | Median P10-P90 width |
 |---|---|---|---|
-| Predictor (by equipment type) | 11/19 (58%) | 14/19 (74%) | 57 weeks |
+| Predictor (by equipment type), calibrated 8 Dec | 15/19 (79%) | 15/19 (79%) | 101 weeks |
+| Predictor before calibration | 11/19 (58%) | 14/19 (74%) | 57 weeks |
 | Baseline (all types pooled) | 18/19 (95%) | 18/19 (95%) | 130 weeks |
 
-Honest ranges would hold about 80% of the held-out figures; this predictor holds 58%. Published sources
+Honest ranges would hold about 80% of the held-out figures; this predictor now holds 79%. Its ranges used to be
+too narrow (58%). `python -m agents.lead_time.calibrate` sets how far a new source may sit from the ones in the
+table, using only `market.csv` (leave one source out, the smallest spread that holds 80%); the held-out figures
+played no part in it. Published sources
 disagree widely: one held-out transformer figure is about five times another. So a range from market
 figures alone is uncertain, and the agent always sends it to a person with "get a quote". The pooled
 baseline holds more figures only because its range is more than twice as wide.

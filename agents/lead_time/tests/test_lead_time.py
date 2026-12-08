@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from agents.lead_time.agent import Input, ItemRequest, _percentiles, run, to_lead_time_map
@@ -63,21 +63,34 @@ class LeadTimeTests(unittest.TestCase):
         self.assertEqual(_percentiles([(0, 10), (20, 30)]), (2.0, 10.0, 28.0))
         # "Up to 50" counts as the single value 50.
         self.assertEqual(_percentiles([(None, 50)]), (50.0, 50.0, 50.0))
+        # A spread for unseen sources widens P10 and P90 but keeps P50, the median of the plain mix.
+        p10, p50, p90 = _percentiles([(30, 50)], 0.39)
+        self.assertEqual(p50, 40.0)
+        self.assertLess(p10, 32.0)  # the plain mix: 32
+        self.assertGreater(p90, 48.0)  # the plain mix: 48
+        self.assertEqual(_percentiles([(50, 50)], 0.39)[1], 50.0)
+        self.assertLess(_percentiles([(50, 50)], 0.39)[0], 50.0)  # a single figure gets a range too
 
     def test_market_only_estimate_uses_source_medians_and_goes_to_a_person(self) -> None:
         out = self._run(items=[ItemRequest(item_id="SWGR-480V-01", vendor_id="ABB")], order_date=date(2027, 1, 4))
         p = out.result.predictions[0]
         self.assertEqual((p.basis, p.category), ("market", "switchgear_lv"))
-        self.assertEqual((p.weeks_low, p.weeks_high), (30.0, 50.0))  # median of lows, median of highs
+        self.assertEqual(p.market_typical, (30.0, 50.0))  # median of lows, median of highs
         self.assertEqual(p.market_spread, (20.0, 60.0))
-        self.assertEqual((p.p10_weeks, p.p50_weeks, p.p90_weeks), (26.0, 40.0, 54.0))  # mix of 20-40, 30-50, 40-60: below 26 is 0.3/3 = 0.1
+        # The plain mix of 20-40, 30-50, 40-60 gives 26 / 40 / 54 (below 26 is 0.3/3 = 0.1); the calibrated
+        # spread for unseen sources widens P10 and P90 and keeps P50.
+        self.assertEqual(_percentiles([(20, 40), (30, 50), (40, 60)]), (26.0, 40.0, 54.0))
+        self.assertEqual(p.p50_weeks, 40.0)
+        self.assertLess(p.p10_weeks, 26.0)
+        self.assertGreater(p.p90_weeks, 54.0)
+        self.assertEqual((p.weeks_low, p.weeks_high), (p.p10_weeks, p.p90_weeks))  # plan for P10-P90
         self.assertIn("Equal mix of the 3 source range(s)", p.percentile_method)
-        self.assertEqual(p.arrival_earliest, date(2027, 8, 2))  # Jan 4 + 210 days
+        self.assertEqual(p.arrival_earliest, date(2027, 1, 4) + timedelta(days=round(p.p10_weeks * 7)))
         self.assertEqual(p.stage_breakdown, [])  # no sourced stage data
         self.assertEqual((out.findings[0].status, out.findings[0].needs_human), ("unclear", True))
         self.assertEqual([e.doc_id for e in out.findings[0].evidence], ["MARKET-S1", "MARKET-S2", "MARKET-S3"])
         self.assertTrue(all(e.verified for e in out.findings[0].evidence))
-        self.assertEqual(to_lead_time_map(out)["ABB"], (26.0, 54.0))
+        self.assertEqual(to_lead_time_map(out)["ABB"], (p.p10_weeks, p.p90_weeks))
 
     def test_pages_repeating_one_source_count_once(self) -> None:
         rows = SWGR + [_row("S4", "switchgear_lv", 90, 100, "2026-05", "Pub D", "LV switchgear 90 to 100 weeks",
@@ -86,14 +99,14 @@ class LeadTimeTests(unittest.TestCase):
                             cites="pub c")]
         p = self._run(rows, items=[ItemRequest(item_id="SWGR-480V-01")]).result.predictions[0]
         self.assertEqual(p.market_sources, 3)  # Pub C and the two pages citing it are one source: 40-100
-        self.assertEqual((p.weeks_low, p.weeks_high), (30.0, 50.0))
+        self.assertEqual(p.market_typical, (30.0, 50.0))
 
     def test_old_figures_are_used_only_when_newer_ones_are_too_few(self) -> None:
         rows = SWGR + [_row("OLD", "switchgear_lv", 100, 120, "2023-01", "Pub Old", "LV switchgear 100 to 120 weeks")]
         p = self._run(rows, items=[ItemRequest(item_id="SWGR-480V-01")]).result.predictions[0]
         self.assertNotIn("OLD", [s.row_id for s in p.sources])
         only_old = self._run([rows[-1]], items=[ItemRequest(item_id="SWGR-480V-01")]).result.predictions[0]
-        self.assertEqual(only_old.weeks_high, 120.0)
+        self.assertEqual(only_old.market_typical, (100.0, 120.0))
         self.assertTrue(any("older figures were used" in d for d in only_old.drivers))
         self.assertLessEqual(only_old.confidence, 0.3)
 

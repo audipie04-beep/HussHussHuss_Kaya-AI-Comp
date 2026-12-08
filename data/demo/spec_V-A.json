@@ -1,0 +1,450 @@
+{
+  "agent": "spec_compliance",
+  "run_id": "spec_compliance_20261205_221745_034f",
+  "project_id": "alpha",
+  "item_id": "SWGR-480V-01",
+  "findings": [
+    {
+      "finding_id": "F-001",
+      "topic": "system_voltage",
+      "status": "complies",
+      "expected": "480Y/277V, 3-phase, 4-wire, 60 Hz",
+      "found": "480Y/277V, 3-phase, 4-wire, 60 Hz",
+      "explanation": "Supplier explicitly matches the required nominal system voltage.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Nominal System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-002",
+      "topic": "main_bus_ampacity",
+      "status": "complies",
+      "expected": "2000A continuous at 40 degrees C ambient",
+      "found": "2000A continuous rating at 40 degrees C ambient",
+      "explanation": "Supplier meets the 2000A continuous ampacity rating at 40 degrees C ambient.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Ampacity: 2000A continuous current rating at 40 degrees C ambient.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Main Horizontal Bus: 2000A continuous rating at 40 degrees C ambient.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-003",
+      "topic": "main_bus_material",
+      "status": "deviates",
+      "expected": "Silver-plated copper bus bars",
+      "found": "Tin-plated aluminum main and vertical bus bars",
+      "explanation": "Spec requires silver-plated copper bus bars and explicitly states aluminum is not acceptable. Supplier provides tin-plated aluminum.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable).",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Bus Bar Construction: Tin-plated aluminum main and vertical bus bars.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-004",
+      "topic": "short_circuit_rating",
+      "status": "complies",
+      "expected": "Minimum 65 kA RMS symmetrical interrupting rating at 480V AC",
+      "found": "65,000 A RMS symmetrical at 480V AC",
+      "explanation": "Supplier meets the minimum 65 kA short-circuit rating (65,000 A is equivalent to 65 kA).",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Short-Circuit Rating: Minimum 65 kA RMS symmetrical interrupting rating at 480V AC.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Short-Circuit Interrupting Capacity: 65,000 A RMS symmetrical at 480V AC.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-005",
+      "topic": "ul_standard",
+      "status": "complies",
+      "expected": "UL 1558",
+      "found": "UL 1558",
+      "explanation": "Supplier explicitly complies with UL 1558 listing requirement.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Third-Party Listing: UL 1558 listed and tested to ANSI C37.20.1.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-006",
+      "topic": "ansi_standard",
+      "status": "complies",
+      "expected": "ANSI C37.20.1",
+      "found": "ANSI C37.20.1",
+      "explanation": "Supplier conforms to ANSI C37.20.1.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Third-Party Listing: UL 1558 listed and tested to ANSI C37.20.1.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-007",
+      "topic": "circuit_breakers",
+      "status": "complies",
+      "expected": "Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16",
+      "found": "Drawout power circuit breakers complying with UL 1066 and ANSI C37.16",
+      "explanation": "Supplier complies with drawout power circuit breakers per UL 1066 and ANSI C37.16.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Circuit Breakers: Drawout low-voltage power circuit breakers per UL 1066 / ANSI C37.16.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Breakers: Drawout power circuit breakers complying with UL 1066 and ANSI C37.16.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-008",
+      "topic": "enclosure_rating",
+      "status": "complies",
+      "expected": "NEMA 1 indoor ventilated dead-front steel enclosure",
+      "found": "NEMA 1 indoor ventilated steel assembly",
+      "explanation": "Supplier provides NEMA 1 indoor ventilated steel assembly.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Enclosure: NEMA 1 indoor ventilated steel assembly, ANSI 61 gray finish.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-009",
+      "topic": "enclosure_finish",
+      "status": "complies",
+      "expected": "ANSI 61 light gray powder coat finish",
+      "found": "ANSI 61 gray finish",
+      "explanation": "Supplier provides ANSI 61 gray finish.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 1,
+          "quote": "Finish: Manufacturer standard ANSI 61 light gray powder coat finish.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 1,
+          "quote": "Enclosure: NEMA 1 indoor ventilated steel assembly, ANSI 61 gray finish.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-010",
+      "topic": "main_breaker_trip_unit",
+      "status": "complies",
+      "expected": "Solid-state LSIG (Long-time, Short-time, Instantaneous, Ground-fault)",
+      "found": "Electronic LSIG trip unit included on main breaker",
+      "explanation": "Supplier includes electronic LSIG trip unit on the main breaker.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 2,
+          "quote": "Main Breaker Trip Unit: Solid-state LSIG (Long-time, Short-time, Instantaneous, Ground-fault) trip unit.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 2,
+          "quote": "Main Breaker Protection: Electronic LSIG trip unit included on main breaker.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-011",
+      "topic": "arc_flash_maintenance_switch",
+      "status": "unclear",
+      "expected": "Energy-reducing maintenance switch (ERMS)",
+      "found": "Optional accessory; consult factory for lead time and pricing",
+      "explanation": "Spec requires an arc-flash maintenance switch (ERMS) on the main breaker. Supplier lists it as an optional accessory requiring consultation. [Flagged: supplier wording is conditional ('optional') — verify inclusion]",
+      "confidence": 0.6,
+      "needs_human": true,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 2,
+          "quote": "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 2,
+          "quote": "Arc-Flash Maintenance Switch (ERMS): Optional accessory; consult factory for lead time and pricing.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-012",
+      "topic": "metering_and_communications",
+      "status": "complies",
+      "expected": "Digital power meter with native Modbus TCP/IP Ethernet communications",
+      "found": "Integrated revenue-grade meter with Modbus TCP/IP Ethernet port",
+      "explanation": "Supplier provides integrated power metering with Modbus TCP/IP Ethernet communications.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 2,
+          "quote": "Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 2,
+          "quote": "Power Metering: Integrated revenue-grade meter with Modbus TCP/IP Ethernet port.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-013",
+      "topic": "seismic_qualification",
+      "status": "missing",
+      "expected": "IBC Seismic Design Category D",
+      "found": null,
+      "explanation": "Supplier document does not mention seismic qualification or IBC Seismic Design Category D.",
+      "confidence": 1.0,
+      "needs_human": true,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 2,
+          "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-014",
+      "topic": "factory_testing",
+      "status": "complies",
+      "expected": "Standard ANSI C37.20.1 production dielectric and operational tests",
+      "found": "Full ANSI C37.20.1 factory dielectric and mechanical operation tests included",
+      "explanation": "Supplier includes standard/full ANSI C37.20.1 factory dielectric and operational tests.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 2,
+          "quote": "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 2,
+          "quote": "Factory Quality Tests: Full ANSI C37.20.1 factory dielectric and mechanical operation tests included.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-015",
+      "topic": "warranty",
+      "status": "deviates",
+      "expected": "Minimum 5-year parts and labor warranty from date of commissioning",
+      "found": "3-year limited parts and labor warranty from shipment date",
+      "explanation": "Spec requires a minimum 5-year warranty from commissioning, whereas supplier offers a 3-year limited warranty from shipment.",
+      "confidence": 1.0,
+      "needs_human": false,
+      "evidence": [
+        {
+          "doc_id": "spec",
+          "file": "spec.pdf",
+          "page": 2,
+          "quote": "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning.",
+          "verified": true
+        },
+        {
+          "doc_id": "vendor_a",
+          "file": "vendor_a.pdf",
+          "page": 2,
+          "quote": "Standard Warranty: 3-year limited parts and labor warranty from shipment date.",
+          "verified": true
+        }
+      ]
+    }
+  ],
+  "result": {
+    "vendor_id": "V-A",
+    "complies": 11,
+    "deviates": 2,
+    "missing": 1,
+    "unclear": 1,
+    "verdict": "fails",
+    "gaps": [
+      {
+        "finding_id": "F-013",
+        "vendor_id": "V-A",
+        "topic": "seismic_qualification",
+        "status": "missing",
+        "expected": "IBC Seismic Design Category D",
+        "found": null,
+        "priority": "blocking",
+        "question": "Please confirm your product's seismic qualification and provide supporting datasheet documentation. The spec requires: \"Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D.\"",
+        "spec_evidence": [
+          {
+            "doc_id": "spec",
+            "file": "spec.pdf",
+            "page": 2,
+            "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D.",
+            "verified": true
+          }
+        ]
+      },
+      {
+        "finding_id": "F-011",
+        "vendor_id": "V-A",
+        "topic": "arc_flash_maintenance_switch",
+        "status": "unclear",
+        "expected": "Energy-reducing maintenance switch (ERMS)",
+        "found": "Optional accessory; consult factory for lead time and pricing",
+        "priority": "important",
+        "question": "Please clarify your product's arc flash maintenance switch so we can confirm compliance. Your submittal states: \"Arc-Flash Maintenance Switch (ERMS): Optional accessory; consult factory for lead time and pricing.\" (vendor_a.pdf p.2). The spec requires: \"Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker.\"",
+        "spec_evidence": [
+          {
+            "doc_id": "spec",
+            "file": "spec.pdf",
+            "page": 2,
+            "quote": "Arc-Flash Maintenance Switch: Energy-reducing maintenance switch (ERMS) required on the main breaker.",
+            "verified": true
+          }
+        ]
+      }
+    ],
+    "contradictions": [],
+    "visual_proofs": [],
+    "repairs_attempted": 0,
+    "repairs_succeeded": 0,
+    "summary": "Fails spec on 2 requirement(s): main_bus_material, warranty. (11 complies, 1 missing, 1 unclear.)"
+  },
+  "overall_confidence": 0.6,
+  "needs_human": true,
+  "human_reason": "Check: arc_flash_maintenance_switch, seismic_qualification",
+  "model": "gemini-2.5-flash",
+  "cost_usd": 0.0,
+  "time_seconds": 21.75
+}

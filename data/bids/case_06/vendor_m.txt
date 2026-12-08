@@ -1,0 +1,36 @@
+SYNTHETIC SAMPLE BID, written for independent testing. Company and model names are fictional.
+
+TARNWICK POWER SYSTEMS
+Quotation TPS-Q-8812
+Date: November 30, 2026
+Project: Alpha Data Hall, Item GEN-1000-01
+
+Equipment
+One (1) 1000 kW standby diesel generator set, 480Y/277V, 3-phase, 4-wire, 60 Hz, 1800 rpm,
+with sub-base fuel tank (24-hour run time at full load), Level 2 sound-attenuated
+weatherproof enclosure, digital controller and remote annunciator.
+Model TW-1000DS (fictional).
+
+Price
+Equipment price: $414,000.00 USD
+
+Included
+- Equipment per the attached bill of materials
+- Submittal drawings and O&M manuals
+- Operator training: four (4) hours on site
+- One (1) set of maintenance filters (oil, fuel, air)
+- Warranty: 24 months from startup
+
+Lead time: 40 to 44 weeks after receipt of approved submittals.
+CLARIFICATIONS AND OPTIONS
+
+1. Prices are FOB factory. Freight to the jobsite is not included in the equipment price.
+2. Offloading, rigging and setting on the pad are by others.
+3. Field startup, commissioning and load bank testing are not included in the equipment price.
+4. Sales and use taxes are not included.
+5. Payment terms: net 30 days from invoice.
+6. This quotation is valid for 30 days from the date above.
+
+Options (not included in the equipment price; add if selected)
+Option 1: Freight to jobsite, ADD $9,800.00
+Option 2: Factory startup with 4-hour resistive load bank test, ADD $18,700.00

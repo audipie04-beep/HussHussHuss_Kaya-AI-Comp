@@ -1,0 +1,72 @@
+{
+  "_traps": [
+    "Different equipment (1000 kW standby diesel generator), written by an independent tester who had not seen the agent's code, prompts or outputs",
+    "V-M: lowest base price ($414,000) but excludes freight and startup/load bank testing, priced by the bid itself as options ($9,800 + $18,700): leveled $442,500, so it is NOT the cheapest",
+    "V-N: all-inclusive at $431,500 (freight, startup with load bank test, training, spares) and the lowest leveled price, but its pricing is only valid for 10 days and it charges $1,500/week storage after 14 days",
+    "V-P: the stated TOTAL ($427,900) does not equal the sum of the line items ($331,400 + $52,300 + $41,600 + $12,600 = $437,900); its own terms say the itemized prices govern, so the base price is $437,900",
+    "V-P: page 1 lists what the price includes and says nothing about freight; the fine print on page 2 says prices are Ex Works and freight is not included (hidden exclusion)",
+    "V-P: escalation clause for engine and steel costs; the extended-warranty option ($7,900) is an upgrade to an included item, not a price for an excluded one",
+    "V-N wins, but a person must confirm V-P's total in writing before award: at its stated total V-P's base price is below V-N's, and V-P did not price freight; V-N's quote also expires 10 days after its date"
+  ],
+  "recommended_vendor_id": "V-N",
+  "needs_human": true,
+  "bids": {
+    "V-M": {
+      "base_price": 414000,
+      "lead_time_weeks_min": 40,
+      "lead_time_weeks_max": 44,
+      "validity_days": 30,
+      "model_numbers": ["TW-1000DS"],
+      "scope": {
+        "freight": "excluded",
+        "offloading": "excluded",
+        "startup_testing": "excluded",
+        "training": "included",
+        "spare_parts": "included",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {"freight": 9800, "startup_testing": 18700},
+      "risky_terms": []
+    },
+    "V-N": {
+      "base_price": 431500,
+      "lead_time_weeks_min": 36,
+      "lead_time_weeks_max": 38,
+      "validity_days": 10,
+      "model_numbers": ["HRG-DS1000"],
+      "scope": {
+        "freight": "included",
+        "offloading": "excluded",
+        "startup_testing": "included",
+        "training": "included",
+        "spare_parts": "included",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": [
+        "validity",
+        ["extra_charges", "other"]
+      ]
+    },
+    "V-P": {
+      "base_price": 437900,
+      "lead_time_weeks_min": 34,
+      "lead_time_weeks_max": 34,
+      "validity_days": 45,
+      "model_numbers": ["PEL-1000-DC"],
+      "scope": {
+        "freight": "excluded",
+        "offloading": "excluded",
+        "startup_testing": "included",
+        "training": "included",
+        "spare_parts": "included",
+        "warranty": "included",
+        "taxes": "excluded"
+      },
+      "quoted_adders": {},
+      "risky_terms": ["escalation"]
+    }
+  }
+}

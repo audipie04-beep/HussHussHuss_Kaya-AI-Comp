@@ -1,0 +1,10 @@
+po_id,item_id,vendor_id,order_date,lead_time_weeks_min,lead_time_weeks_max,received_date,status
+PO-3001,SWGR-15KV-01,V-A,2026-09-01,20,24,,open
+PO-3002,UPS-750KVA-01,V-B,2026-10-15,16,22,,open
+PO-3003,PDU-400A-01,V-C,2026-11-02,8,10,,open
+PO-3004,CRAH-30T-01,V-D,2026-11-20,,,,open
+PO-3006,ATS-1200A-01,V-E,2026-08-03,10,12,,cancelled
+PO-3007,ATS-1200A-01,V-E2,2026-11-10,14,18,,open
+PO-3008,GEN-2MW-01,V-F,2026-06-01,30,36,2026-12-01,received
+PO-3009,CHILLER-500T-01,V-G,2026-12-20,18,22,,open
+PO-3010,FIRE-PANEL-01,V-H,2026-11-02,6,8,,open

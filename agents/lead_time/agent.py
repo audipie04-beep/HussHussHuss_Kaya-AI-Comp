@@ -13,7 +13,9 @@ Where the range comes from, best evidence first:
      source, with its link, date and the exact sentence, checked word for word against the page when
      the table was built (scripts/check_lead_time_sources.py re-checks them). Sources are grouped so
      that pages repeating the same original data count once; the typical range is the median of the
-     sources' low ends to the median of their high ends.
+     sources' low ends to the median of their high ends. The planning range is P10-P90 of the sources'
+     ranges, widened for sources not in the table by a spread chosen on market.csv alone
+     (agents/lead_time/calibrate.py), and never narrower than the typical range.
 
 It always gives a range, never one number, and says why: equipment type and size, the vendor's quote,
 its record, whether the clock starts at drawing approval, how many sources agree and how old they are.
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import re
 import statistics
 import sys
@@ -62,6 +65,10 @@ CONFIG = {
     "size_factor": 4.0,
     # A vendor counts as late on a past order when it arrived more than this many days after its quoted max.
     "late_grace_days": 7,
+    # How far a source we haven't seen can sit from the ones we have, for market-based P10-P90 (standard
+    # deviation of a log-normal factor; see _percentiles). Chosen by `python -m agents.lead_time.calibrate`
+    # on market.csv alone (leave one source out): the smallest value holding 80% of left-out figures.
+    "market_spread": 0.39,
 }
 
 # Equipment families, matched on the item id and description. Only the taxonomy lives here; every
@@ -525,31 +532,51 @@ def _load_stages(path: str) -> dict[str, list[_StageRow]]:
     return dict(out)
 
 
-def _percentiles(ranges: list[tuple[float | None, float | None]]) -> tuple[float, float, float] | None:
+_SQRT2 = math.sqrt(2.0)
+
+
+def _percentiles(ranges: list[tuple[float | None, float | None]],
+                 spread: float = 0.0) -> tuple[float, float, float] | None:
     """P10, P50, P90 of an equal mix of ranges, each read as evenly spread between its ends.
 
     A range with one end only ("up to 52 weeks") counts as that one value. Each source gets the same
     weight, so a source quoted on many pages doesn't count more than once.
+
+    spread > 0 widens P10 and P90 for a source we haven't seen: each value of the mix is multiplied by a
+    log-normal factor with this standard deviation (of the log). P50 stays the median of the plain mix.
+    The value is chosen by agents/lead_time/calibrate.py on the market table alone.
     """
     parts = [(lo if lo is not None else hi, hi if hi is not None else lo) for lo, hi in ranges
              if lo is not None or hi is not None]
     if not parts:
         return None
 
-    def share_below(x: float) -> float:
+    # Each range as 64 evenly spaced values (a single figure as itself), for the log-normal spread.
+    grids = [[max(lo + (hi - lo) * (k + 0.5) / steps, 1e-9) for k in range(steps)]
+             for lo, hi in parts for steps in [1 if hi == lo else 64]]
+
+    def share_below(x: float, s: float) -> float:
         total = 0.0
-        for lo, hi in parts:
-            total += (1.0 if x >= hi else 0.0) if hi == lo else min(max((x - lo) / (hi - lo), 0.0), 1.0)
+        for (lo, hi), values in zip(parts, grids):
+            if s <= 0:
+                total += (1.0 if x >= hi else 0.0) if hi == lo else min(max((x - lo) / (hi - lo), 0.0), 1.0)
+                continue
+            # The chance that (a value evenly spread on lo-hi) x (a log-normal factor) is at most x:
+            # the standard normal CDF of log(x / value) / s, i.e. 0.5 * erfc(-z / sqrt(2)).
+            total += sum(0.5 * math.erfc(-(math.log(x / v) / s) / _SQRT2) for v in values) / len(values)
         return total / len(parts)
 
-    out = []
-    for q in (0.1, 0.5, 0.9):
-        a, b = min(p[0] for p in parts), max(p[1] for p in parts)
+    def quantile(q: float, s: float) -> float:
+        a = min(p[0] for p in parts) * (math.exp(-5 * s) if s > 0 else 1.0)
+        b = max(p[1] for p in parts) * (math.exp(5 * s) if s > 0 else 1.0)
         for _ in range(60):  # bisection: the smallest x with share_below(x) >= q
             mid = (a + b) / 2
-            a, b = (a, mid) if share_below(mid) >= q else (mid, b)
-        out.append(round(b, 1))
-    return out[0], out[1], out[2]
+            a, b = (a, mid) if share_below(mid, s) >= q else (mid, b)
+        return round(b, 1)
+
+    p50 = quantile(0.5, 0.0)
+    p10, p90 = min(quantile(0.1, spread), p50), max(quantile(0.9, spread), p50)
+    return p10, p50, p90
 
 
 def _build_stage_breakdown(
@@ -713,10 +740,12 @@ def _predict(item_id: str, description: str | None, given_category: str | None, 
         ranges = list(market.group_ranges)
         if basis == "market_and_own_history" and cat_hist:
             ranges.append((cat_hist.weeks_min, cat_hist.weeks_max))
-        pct = _percentiles(ranges)
+        pct = _percentiles(ranges, CONFIG["market_spread"])
         method = (f"Equal mix of the {len(ranges)} source range(s)"
                   f"{' and our order history' if basis == 'market_and_own_history' else ''}, each read as evenly "
-                  "spread between its ends; a figure with one end only counts as that value.")
+                  "spread between its ends; a figure with one end only counts as that value. P10 and P90 are "
+                  f"widened by a log-normal spread of {CONFIG['market_spread']:g} for sources not in the table, "
+                  "chosen on the market table by leaving each source out (python -m agents.lead_time.calibrate).")
     elif low is not None and high is not None:
         pct = _percentiles([(low, high)])
         method = "The planning range read as evenly spread between its ends (as the schedule simulator does)."
@@ -724,6 +753,11 @@ def _predict(item_id: str, description: str | None, given_category: str | None, 
         pct = None
     if pct:
         p10, p50, p90 = pct
+    if pct and basis in ("market", "market_and_own_history"):
+        # Plan for the calibrated P10-P90, never narrower than the sources' typical range.
+        low, high = (p10 if low is None else min(low, p10)), (p90 if high is None else max(high, p90))
+        drivers.append(f"Planning range {_span(low, high)}: published figures from other sources land inside "
+                       "P10-P90 about 80% of the time when each source is left out in turn.")
     stage_breakdown = _build_stage_breakdown(category, p10, p90, stages_by_cat or {})
 
     order_date = (quote.order_date if quote and quote.order_date else None) or inp.order_date or as_of

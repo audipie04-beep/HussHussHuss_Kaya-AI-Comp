@@ -1,0 +1,447 @@
+{
+  "agent": "product_discovery",
+  "run_id": "product_discovery_20261206_170635_4e24",
+  "project_id": "alpha",
+  "item_id": "SWGR-480V-01",
+  "findings": [
+    {
+      "finding_id": "F-001",
+      "topic": "alternative_siemens_wl",
+      "status": "unclear",
+      "expected": "Verified catalog equivalent for SWGR-480V-01 (reason: both)",
+      "found": "Siemens — Type WL (partial match, needs_review)",
+      "explanation": "Siemens (Type WL) verified via Expert 1 (spec_compliance_20261206_170556_8826): verdict=needs_review (14 complies, 0 deviates, 1 missing, 0 unclear), timing=unknown. Equivalence: electrical unconfirmed, standards unconfirmed, physical unconfirmed, compatibility equivalent, other unconfirmed.",
+      "confidence": 0.5,
+      "needs_human": true,
+      "evidence": [
+        {
+          "doc_id": "siemens_wl",
+          "file": "siemens_wl.pdf",
+          "page": 1,
+          "quote": "Type WL Low voltage",
+          "verified": true
+        },
+        {
+          "doc_id": "siemens_wl",
+          "file": "siemens_wl.pdf",
+          "page": 2,
+          "quote": "Siemens Canada Limited Power Product Catalogue",
+          "verified": true
+        },
+        {
+          "doc_id": "siemens_wl",
+          "file": "siemens_wl.pdf",
+          "page": 2,
+          "quote": "3 Phase 3 Wire, 3 Phase 4 Wire 50/60 Hz",
+          "verified": true
+        },
+        {
+          "doc_id": "siemens_wl",
+          "file": "siemens_wl.pdf",
+          "page": 4,
+          "quote": "Horizontal bus ratings available are 1600, 2000, 3200, 4000, 5000 and 6000 amperes.",
+          "verified": true
+        }
+      ]
+    },
+    {
+      "finding_id": "F-002",
+      "topic": "alternative_abb_reliagear_lv_sg",
+      "status": "unclear",
+      "expected": "Verified catalog equivalent for SWGR-480V-01 (reason: both)",
+      "found": "ABB — ReliaGear® LV SG (partial match, needs_review)",
+      "explanation": "ABB (ReliaGear® LV SG) verified via Expert 1 (spec_compliance_20261206_170635_d5f2): verdict=needs_review (7 complies, 0 deviates, 6 missing, 1 unclear), timing=unknown. Equivalence: electrical unconfirmed, standards unconfirmed, physical unconfirmed, compatibility unconfirmed, other unconfirmed.",
+      "confidence": 0.3,
+      "needs_human": true,
+      "evidence": [
+        {
+          "doc_id": "abb_reliagear_lv_sg",
+          "file": "abb_reliagear_lv_sg.pdf",
+          "page": 1,
+          "quote": "ReliaGear® LV SG",
+          "verified": true
+        },
+        {
+          "doc_id": "abb_reliagear_lv_sg",
+          "file": "abb_reliagear_lv_sg.pdf",
+          "page": 3,
+          "quote": "ReliaGear® LV SG with ABB",
+          "verified": true
+        },
+        {
+          "doc_id": "abb_reliagear_lv_sg",
+          "file": "abb_reliagear_lv_sg.pdf",
+          "page": 3,
+          "quote": "ReliaGear LV SG low voltage switchgear integrates ABB industry-leading SACE Emax 2 air circuit breaker (ACB) technology",
+          "verified": true
+        },
+        {
+          "doc_id": "abb_reliagear_lv_sg",
+          "file": "abb_reliagear_lv_sg.pdf",
+          "page": 4,
+          "quote": "Maintenance Switch/RELT Switch | •",
+          "verified": true
+        }
+      ]
+    }
+  ],
+  "result": {
+    "reason": "both",
+    "catalog_scanned": 2,
+    "candidates_verified": 2,
+    "full_matches": 0,
+    "partial_matches": 2,
+    "no_matches": 0,
+    "recommended_product_id": null,
+    "alternatives": [
+      {
+        "product_id": "siemens_wl",
+        "file": "siemens_wl.pdf",
+        "manufacturer": "Siemens",
+        "model": "Type WL",
+        "match": "partial",
+        "spec_verdict": "needs_review",
+        "spec_check_run_id": "spec_compliance_20261206_170556_8826",
+        "complies": 14,
+        "deviates": 0,
+        "missing": 1,
+        "unclear": 0,
+        "gaps": [
+          "warranty (missing)",
+          "delivery_timing (lead time unknown)"
+        ],
+        "timing_status": "unknown",
+        "days_late": null,
+        "tiers": [
+          {
+            "tier": "electrical",
+            "status": "unconfirmed",
+            "topics": [
+              "system_voltage (complies)",
+              "main_bus_ampacity (complies)",
+              "main_bus_material (complies)",
+              "short_circuit_rating (complies)",
+              "circuit_breakers (complies)",
+              "main_breaker_trip_unit (complies)",
+              "arc_flash_maintenance_switch (complies)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 2,
+                "quote": "3 Phase 3 Wire, 3 Phase 4 Wire 50/60 Hz",
+                "verified": true
+              },
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 4,
+                "quote": "Horizontal bus ratings available are 1600, 2000, 3200, 4000, 5000 and 6000 amperes.",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "standards",
+            "status": "unconfirmed",
+            "topics": [
+              "ul_standard (complies)",
+              "ansi_standard (complies)",
+              "seismic_qualification (complies)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 2,
+                "quote": "UL 1558 — Metal-Enclosed Low-",
+                "verified": true
+              },
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 2,
+                "quote": "ANSI C37.20.1 — Metal-Enclosed Low-voltage Power Circuit Breaker Switchgear",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "physical",
+            "status": "unconfirmed",
+            "topics": [
+              "enclosure_rating (complies)",
+              "enclosure_finish (complies)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 2,
+                "quote": "NEMA 1 Indoor",
+                "verified": true
+              },
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 3,
+                "quote": "Standard finish colour is light gray ANSI 61.",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "compatibility",
+            "status": "equivalent",
+            "topics": [
+              "metering_and_communications (complies)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 6,
+                "quote": "MODBUS or PROFIBUS Communications",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "other",
+            "status": "unconfirmed",
+            "topics": [
+              "warranty (missing)",
+              "factory_testing (complies)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 2,
+                "quote": "Manufacturer Warranty: Minimum 5-year parts and labor warranty from date of commissioning.",
+                "verified": true
+              },
+              {
+                "doc_id": "siemens_wl",
+                "file": "siemens_wl.pdf",
+                "page": 2,
+                "quote": "ANSI C37.20.1 — Metal-Enclosed",
+                "verified": true
+              }
+            ]
+          }
+        ],
+        "explanation": "Siemens (Type WL) verified via Expert 1 (spec_compliance_20261206_170556_8826): verdict=needs_review (14 complies, 0 deviates, 1 missing, 0 unclear), timing=unknown. Equivalence: electrical unconfirmed, standards unconfirmed, physical unconfirmed, compatibility equivalent, other unconfirmed.",
+        "evidence": [
+          {
+            "doc_id": "siemens_wl",
+            "file": "siemens_wl.pdf",
+            "page": 1,
+            "quote": "Type WL Low voltage",
+            "verified": true
+          },
+          {
+            "doc_id": "siemens_wl",
+            "file": "siemens_wl.pdf",
+            "page": 2,
+            "quote": "Siemens Canada Limited Power Product Catalogue",
+            "verified": true
+          },
+          {
+            "doc_id": "siemens_wl",
+            "file": "siemens_wl.pdf",
+            "page": 2,
+            "quote": "3 Phase 3 Wire, 3 Phase 4 Wire 50/60 Hz",
+            "verified": true
+          },
+          {
+            "doc_id": "siemens_wl",
+            "file": "siemens_wl.pdf",
+            "page": 4,
+            "quote": "Horizontal bus ratings available are 1600, 2000, 3200, 4000, 5000 and 6000 amperes.",
+            "verified": true
+          }
+        ]
+      },
+      {
+        "product_id": "abb_reliagear_lv_sg",
+        "file": "abb_reliagear_lv_sg.pdf",
+        "manufacturer": "ABB",
+        "model": "ReliaGear® LV SG",
+        "match": "partial",
+        "spec_verdict": "needs_review",
+        "spec_check_run_id": "spec_compliance_20261206_170635_d5f2",
+        "complies": 7,
+        "deviates": 0,
+        "missing": 6,
+        "unclear": 1,
+        "gaps": [
+          "main_bus_material (unclear)",
+          "ul_standard (missing)",
+          "ansi_standard (missing)",
+          "metering_and_communications (missing)",
+          "seismic_qualification (missing)",
+          "factory_testing (missing)",
+          "warranty (missing)",
+          "delivery_timing (lead time unknown)"
+        ],
+        "timing_status": "unknown",
+        "days_late": null,
+        "tiers": [
+          {
+            "tier": "electrical",
+            "status": "unconfirmed",
+            "topics": [
+              "main_bus_material (unclear)",
+              "system_voltage (complies)",
+              "main_bus_ampacity (complies)",
+              "short_circuit_rating (complies)",
+              "circuit_breakers (complies)",
+              "main_breaker_trip_unit (complies)",
+              "arc_flash_maintenance_switch (complies)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 1,
+                "quote": "Main Bus Material: Full-length silver-plated copper bus bars (aluminum bus is not acceptable).",
+                "verified": true
+              },
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 1,
+                "quote": "System Voltage: 480Y/277V, 3-phase, 4-wire, 60 Hz solidly grounded.",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "standards",
+            "status": "unconfirmed",
+            "topics": [
+              "ul_standard (missing)",
+              "ansi_standard (missing)",
+              "seismic_qualification (missing)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 1,
+                "quote": "Applicable Standards: Switchgear shall be listed to UL 1558 and conform to ANSI C37.20.1.",
+                "verified": true
+              },
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 2,
+                "quote": "Seismic Qualification: Equipment shall be certified to IBC Seismic Design Category D.",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "physical",
+            "status": "unconfirmed",
+            "topics": [
+              "enclosure_rating (complies)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 1,
+                "quote": "Enclosure Rating: NEMA 1 indoor ventilated dead-front steel enclosure.",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "compatibility",
+            "status": "unconfirmed",
+            "topics": [
+              "metering_and_communications (missing)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 2,
+                "quote": "Metering and Communications: Digital power meter with native Modbus TCP/IP Ethernet communications.",
+                "verified": true
+              }
+            ]
+          },
+          {
+            "tier": "other",
+            "status": "unconfirmed",
+            "topics": [
+              "factory_testing (missing)",
+              "warranty (missing)"
+            ],
+            "evidence": [
+              {
+                "doc_id": "spec",
+                "file": "spec.pdf",
+                "page": 2,
+                "quote": "Factory Testing: Perform standard ANSI C37.20.1 production dielectric and operational tests.",
+                "verified": true
+              },
+              {
+                "doc_id": "abb_reliagear_lv_sg",
+                "file": "abb_reliagear_lv_sg.pdf",
+                "page": 6,
+                "quote": "it makes no representations or warranties of any kind, express or implied",
+                "verified": true
+              }
+            ]
+          }
+        ],
+        "explanation": "ABB (ReliaGear® LV SG) verified via Expert 1 (spec_compliance_20261206_170635_d5f2): verdict=needs_review (7 complies, 0 deviates, 6 missing, 1 unclear), timing=unknown. Equivalence: electrical unconfirmed, standards unconfirmed, physical unconfirmed, compatibility unconfirmed, other unconfirmed.",
+        "evidence": [
+          {
+            "doc_id": "abb_reliagear_lv_sg",
+            "file": "abb_reliagear_lv_sg.pdf",
+            "page": 1,
+            "quote": "ReliaGear® LV SG",
+            "verified": true
+          },
+          {
+            "doc_id": "abb_reliagear_lv_sg",
+            "file": "abb_reliagear_lv_sg.pdf",
+            "page": 3,
+            "quote": "ReliaGear® LV SG with ABB",
+            "verified": true
+          },
+          {
+            "doc_id": "abb_reliagear_lv_sg",
+            "file": "abb_reliagear_lv_sg.pdf",
+            "page": 3,
+            "quote": "ReliaGear LV SG low voltage switchgear integrates ABB industry-leading SACE Emax 2 air circuit breaker (ACB) technology",
+            "verified": true
+          },
+          {
+            "doc_id": "abb_reliagear_lv_sg",
+            "file": "abb_reliagear_lv_sg.pdf",
+            "page": 4,
+            "quote": "Maintenance Switch/RELT Switch | •",
+            "verified": true
+          }
+        ]
+      }
+    ],
+    "requires_engineer_signoff": true,
+    "substitution_clause": "not_stated",
+    "substitution_evidence": null,
+    "summary": "No full match found in catalog (2 partial, 0 no-match out of 2 verified). Human review required to evaluate partial matches or source additional datasheets. The spec does not say whether substitutions are allowed; any alternative is an \"or approved equal\" substitution and needs the engineer of record's approval before it is ordered."
+  },
+  "overall_confidence": 0.3,
+  "needs_human": true,
+  "human_reason": "No full verified match found in local catalog",
+  "model": "gemini-2.5-flash",
+  "cost_usd": 0.0,
+  "time_seconds": 97.44
+}

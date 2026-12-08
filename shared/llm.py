@@ -2,6 +2,9 @@
 
 Gemini by default. Set KAYA_MODEL=groq/openai/gpt-oss-120b (and GROQ_API_KEY) to use Groq instead,
 for example when the Gemini free tier's daily limit is used up.
+Set KAYA_MODEL=ollama/<model> (e.g. ollama/llama3:latest) to use an open-weight model served by Ollama on
+this machine or a server you control (OLLAMA_HOST, default http://localhost:11434): a private deployment,
+no data goes to a cloud AI service.
 """
 
 import json
@@ -23,19 +26,28 @@ from pydantic import BaseModel, ValidationError
 
 load_dotenv()
 
-# All three are free (Gemini and Groq free tiers), each with its own daily limit.
-MODEL = os.getenv("KAYA_MODEL", "gemini-4-hydrogen")
+# Gemini and Groq models are free (free tiers, each with its own daily limit); ollama/ models run locally.
+# gemini-2.5-flash is the default: the README's results for the current version were measured with it.
+MODEL = os.getenv("KAYA_MODEL", "gemini-2.5-flash")
 GROQ = "groq/"  # prefix that sends a model name to Groq
+OLLAMA = "ollama/"  # prefix that sends a model name to a local Ollama server
 
 # Paid-tier USD per million tokens (input, output). The free tier costs $0; we report what a
 # run would cost on the paid tier, because the challenge asks for cost per run.
 PRICES = {
+    # Last published price (Google has since dropped 2.5 Flash from its price page): text input / output
+    # incl. thinking tokens, standard paid tier, from the price page (ai.google.dev/gemini-api/docs/pricing,
+    # now aistudio.google.com/docs/pricing) as archived on 2026-12-01, the last copy that lists 2.5 Flash:
+    # https://web.archive.org/web/20261201053123/https://aistudio.google.com/docs/pricing
+    # That copy also says requests to gemini-2.5-flash route to gemini-3.5-flash-lite from 2026-12-01, billed
+    # at 3.5 Flash-Lite's rates, which the same page lists at the same $0.30 / $2.50.
+    "gemini-2.5-flash": (0.30, 2.50),
     "gemini-4-hydrogen": (1.50, 7.50),
     "gemini-3.8-flash": (0.75, 3.75),
     "groq/openai/gpt-oss-120b": (0.33, 0.71),
 }
 
-if MODEL not in PRICES:  # e.g. gemini-2.5-flash: no longer on Google's price list (checked 2026-12-05)
+if MODEL not in PRICES and not MODEL.startswith(OLLAMA):  # a local model really costs $0 per run
     print(f"Note: {MODEL} has no price in shared/llm.py, so cost_usd will show 0. That is not its real cost.",
           file=sys.stderr)
 
@@ -140,11 +152,46 @@ def _ask_groq(system: str, prompt: str, schema: type[T]) -> tuple[str, int, int]
     raise RuntimeError("unreachable")
 
 
+def ask_ollama(model: str, system: str, prompt: str, schema: type[T],
+               options: dict | None = None) -> tuple[str, int, int]:
+    """One chat call to a local Ollama server; the JSON schema goes in `format`, so the reply must match it.
+    Data goes only to that server. Retries server errors (e.g. a model that failed to load).
+    Returns (reply, tokens in, tokens out)."""
+    host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    if "://" not in host:  # Ollama's own OLLAMA_HOST setting is often just host:port
+        host = f"http://{host}"
+    payload = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        "format": schema.model_json_schema(),
+        "stream": False,
+    }
+    if options:
+        payload["options"] = options
+    request = urllib.request.Request(f"{host.rstrip('/')}/api/chat", data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+    for attempt in range(3):
+        try:
+            # 10 minutes: a local model on a laptop can be slow, and the first call also loads the model
+            with urllib.request.urlopen(request, timeout=600) as response:
+                reply = json.load(response)
+            return reply["message"]["content"], reply.get("prompt_eval_count", 0), reply.get("eval_count", 0)
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or attempt == 2:
+                raise RuntimeError(f"Ollama error {error.code}: {error.read().decode()[:500]}") from error
+        except urllib.error.URLError as error:
+            raise RuntimeError(f"Can't reach Ollama at {host} ({error.reason}). Start it with `ollama serve` "
+                               f"and get the model with `ollama pull {model}`.") from error
+        time.sleep(5)
+    raise RuntimeError("unreachable")
+
+
 def ask(system: str, prompt: str, schema: type[T]) -> LLMResult[T]:
     """Send one prompt and return the reply parsed into `schema`."""
     start = time.perf_counter()
-    if MODEL.startswith(GROQ):
-        text, tokens_in, tokens_out = _ask_groq(system, prompt, schema)
+    if MODEL.startswith(GROQ) or MODEL.startswith(OLLAMA):
+        text, tokens_in, tokens_out = (_ask_groq(system, prompt, schema) if MODEL.startswith(GROQ)
+                                       else ask_ollama(MODEL[len(OLLAMA):], system, prompt, schema))
         try:
             parsed = schema.model_validate_json(text)
         except ValidationError as error:

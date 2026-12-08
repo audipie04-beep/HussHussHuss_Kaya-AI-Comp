@@ -106,8 +106,8 @@ _BID_DOC = re.compile(r"^BID-(?P<vendor>.+)-R\d+$")
 
 class Input(BaseModel):
     project_id: str = "alpha"
-    item_id: str = "SWGR-480V-01"
-    project_name: str = "Project Alpha"
+    item_id: str | None = None  # None: taken from the item_id of the outputs passed in
+    project_name: str | None = None  # None: the emails name only the item
     buyer_name: str = "Procurement Team"
     response_due_date: str | None = None  # YYYY-MM-DD
     # Paths to JSON outputs saved from Expert 1 (spec_compliance) and/or Expert 2 (bid_leveler).
@@ -449,7 +449,7 @@ def _only_asks_if_present(q: ClarificationQuestion) -> bool:
 def _build_draft_email(
     vendor_id: str,
     vendor_questions: list[ClarificationQuestion],
-    project_name: str,
+    project_name: str | None,
     item_id: str,
     buyer_name: str,
     response_due_date: str | None,
@@ -458,7 +458,8 @@ def _build_draft_email(
 ) -> DraftEmail:
     blocking_count = sum(1 for q in vendor_questions if q.priority == "blocking")
     subject_tag = "Action Required — " if blocking_count else ""
-    subject = f"{subject_tag}Clarification Request (RFI): {project_name} — {item_id} ({vendor_id})"
+    on_project = f" on {project_name}" if project_name else ""
+    subject = f"{subject_tag}Clarification Request (RFI): {f'{project_name} — ' if project_name else ''}{item_id} ({vendor_id})"
 
     due_line = (
         f"Could you please respond in writing by {response_due_date} so we can complete our evaluation?"
@@ -469,7 +470,7 @@ def _build_draft_email(
     lines = [
         f"Hi {vendor_name or vendor_id} Sales / Estimating Team,",
         "",
-        f"Thank you for your submittal for {item_id} on {project_name}. "
+        f"Thank you for your submittal for {item_id}{on_project}. "
         "Before we can finalize our technical and commercial review, please clarify the following item(s) "
         "(listed in priority order):",
         "",
@@ -522,6 +523,9 @@ def run(inp: Input) -> AgentOutput[Result]:
     delivery_payloads = list(inp.delivery_outputs)
     for p in inp.delivery_output_paths:
         delivery_payloads.append(json.loads(Path(p).read_text(encoding="utf-8")))
+
+    given = [*spec_payloads, *bid_payloads, *delivery_payloads]
+    item_id = inp.item_id or next((p.get("item_id") for p in given if p.get("item_id")), None) or "unspecified item"
 
     all_questions: list[ClarificationQuestion] = []
     for sp in spec_payloads:
@@ -603,7 +607,7 @@ def run(inp: Input) -> AgentOutput[Result]:
             vendor_id=vendor_id,
             vendor_questions=vq,
             project_name=inp.project_name,
-            item_id=inp.item_id,
+            item_id=item_id,
             buyer_name=inp.buyer_name,
             response_due_date=inp.response_due_date,
             vendor_name=inp.vendor_names.get(vendor_id),
@@ -631,7 +635,10 @@ def run(inp: Input) -> AgentOutput[Result]:
             )
         )
 
-    if not emails:
+    if not given:
+        summary = ("No findings were given, so there is nothing to ask suppliers yet. Pass outputs from the spec "
+                   "compliance, bid leveler or delivery risk agents (or their saved JSON files).")
+    elif not emails:
         summary = "No missing, unclear, or contradictory items found — no supplier clarification emails needed."
     else:
         summary = (
@@ -656,10 +663,13 @@ def run(inp: Input) -> AgentOutput[Result]:
         vendors_contacted=len(emails),
         summary=summary,
     )
-    output = build_output("clarification_drafter", inp.project_id, inp.item_id, findings, result, started)
+    output = build_output("clarification_drafter", inp.project_id, item_id, findings, result, started)
     if emails:
         output.needs_human = True
         output.human_reason = f"Approve and send {len(emails)} draft clarification email(s)"
+    elif not given:
+        output.needs_human = True
+        output.human_reason = "No findings were given to draft questions from"
     return output
 
 

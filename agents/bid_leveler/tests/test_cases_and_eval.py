@@ -16,7 +16,9 @@ from agents.bid_leveler import eval as E
 from agents.bid_leveler.tests.helpers import Bids
 from shared.documents import load
 
-CASES = sorted(Path("data/bids").glob("case_0*"))
+# The practice cases we wrote while building the agent. case_06 is a blind test written by someone who
+# hadn't seen the agent, so it is only ever scored with eval.py, never used to check the agent's internals.
+CASES = sorted(c for c in Path("data/bids").glob("case_0*") if c.name != "case_06")
 
 
 def lines_with(docs, number: float):

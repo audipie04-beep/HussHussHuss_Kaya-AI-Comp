@@ -3,6 +3,8 @@
 Uses shared.llm.ask (the team's default model) by default so the whole team stays compatible.
 Automatically routes to Groq (GROQ_API_KEY) or Gemini (GEMINI_API_KEY) if set
 without ANTHROPIC_API_KEY, or when KAYA_PROVIDER is explicitly set.
+KAYA_MODEL=ollama/<model> (or KAYA_PROVIDER=ollama with it) uses an Ollama server on this machine or one you control:
+no data goes to a cloud AI service.
 """
 
 from __future__ import annotations
@@ -18,15 +20,22 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from shared.llm import LLMResult, ask as shared_ask
+from shared.llm import LLMResult, ask as shared_ask, ask_ollama
 
 T = TypeVar("T", bound=BaseModel)
 
 # Paid-tier USD per million tokens (input, output), the same as shared/llm.py. Only prices we have
 # checked: Google's price page on 2026-12-05 (3.8 Flash's price doubles to Hydrogen's on 2027-01-01).
 # A model not listed reports cost 0 with a warning instead of a guessed price.
-GEMINI_DEFAULT = "gemini-4-hydrogen"  # the team default (shared/llm.py, README)
+GEMINI_DEFAULT = "gemini-2.5-flash"  # the team default (shared/llm.py); the README results used it
 GEMINI_PRICES: dict[str, tuple[float, float]] = {
+    # Last published price (Google has since dropped 2.5 Flash from its price page): text input / output
+    # incl. thinking tokens, standard paid tier, from the price page (ai.google.dev/gemini-api/docs/pricing,
+    # now aistudio.google.com/docs/pricing) as archived on 2026-12-01, the last copy that lists 2.5 Flash:
+    # https://web.archive.org/web/20261201053123/https://aistudio.google.com/docs/pricing
+    # That copy also says requests to gemini-2.5-flash route to gemini-3.5-flash-lite from 2026-12-01, billed
+    # at 3.5 Flash-Lite's rates, which the same page lists at the same $0.30 / $2.50.
+    "gemini-2.5-flash": (0.30, 2.50),
     "gemini-4-hydrogen": (1.50, 7.50),
     "gemini-3.8-flash": (0.75, 3.75),
 }
@@ -70,6 +79,8 @@ def _select_provider() -> str:
         return "gemini"
     if team_model.startswith("groq/"):
         return "groq"
+    if team_model.startswith("ollama/"):
+        return "ollama"
     if os.getenv("ANTHROPIC_API_KEY"):
         return "anthropic"
     if os.getenv("GROQ_API_KEY"):
@@ -202,6 +213,19 @@ def _ask_groq(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLM
                      seconds=elapsed)
 
 
+def _ask_ollama(system: str, prompt: str, schema: type[T], max_tokens: int) -> LLMResult[T]:
+    """A local model served by Ollama (shared/llm.py's ask_ollama). It runs on a machine you control, so there is no per-token cost."""
+    team_model = os.getenv("KAYA_MODEL", "").strip()
+    if not team_model.startswith("ollama/"):
+        raise RuntimeError("KAYA_PROVIDER=ollama needs the model in KAYA_MODEL, e.g. KAYA_MODEL=ollama/llama3:latest")
+    model = team_model[len("ollama/"):]
+    start = time.perf_counter()
+    content, _, _ = ask_ollama(model, system, prompt, schema, {"temperature": 0.0, "num_predict": max_tokens})
+    elapsed = time.perf_counter() - start
+    parsed = schema.model_validate_json(content)
+    return LLMResult(parsed=parsed, model=team_model, cost_usd=0.0, seconds=elapsed)
+
+
 def ask_structured(system: str, prompt: str, schema: type[T], max_tokens: int = 16000) -> LLMResult[T]:
     """Call the configured LLM provider and return a validated Pydantic object."""
     provider = _select_provider()
@@ -209,6 +233,8 @@ def ask_structured(system: str, prompt: str, schema: type[T], max_tokens: int = 
         return _ask_groq(system, prompt, schema, max_tokens)
     if provider == "gemini":
         return _ask_gemini(system, prompt, schema, max_tokens)
+    if provider == "ollama":
+        return _ask_ollama(system, prompt, schema, max_tokens)
     # shared.llm.ask on main takes no max_tokens argument; passing it crashed after merging.
     return shared_ask(system, prompt, schema)
 

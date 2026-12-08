@@ -217,9 +217,9 @@ def discover_alternatives(
 
 @mcp.tool()
 def draft_clarifications(
-    item_id: str = "SWGR-480V-01",
+    item_id: str | None = None,
     project_id: str = "alpha",
-    project_name: str = "Project Alpha",
+    project_name: str | None = None,
     buyer_name: str = "Procurement Team",
     response_due_date: str | None = None,
     spec_outputs: list[dict[str, Any]] | None = None,

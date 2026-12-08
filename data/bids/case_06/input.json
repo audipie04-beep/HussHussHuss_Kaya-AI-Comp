@@ -1,0 +1,9 @@
+{
+  "item_id": "GEN-1000-01",
+  "bids": [
+    {"vendor_id": "V-M", "path": "data/bids/case_06/vendor_m.txt"},
+    {"vendor_id": "V-N", "path": "data/bids/case_06/vendor_n.txt"},
+    {"vendor_id": "V-P", "path": "data/bids/case_06/vendor_p.txt"}
+  ],
+  "spec_verdicts": {"V-M": "passes", "V-N": "passes", "V-P": "passes"}
+}

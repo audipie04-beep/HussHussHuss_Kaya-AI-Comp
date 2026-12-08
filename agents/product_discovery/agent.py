@@ -89,7 +89,7 @@ KNOWN_MANUFACTURERS = (
 
 class Input(BaseModel):
     project_id: str = "alpha"
-    item_id: str = "SWGR-480V-01"
+    item_id: str = "unspecified item"  # a label only; Amber passes the real one
     reason: Literal["failed_spec", "too_late", "both"] = "failed_spec"
     spec_path: str
     catalog_dir: str = "data/datasheets"
