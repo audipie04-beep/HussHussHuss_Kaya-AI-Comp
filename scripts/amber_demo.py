@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import tempfile
+from contextvars import ContextVar
 import time
 from datetime import date, timedelta
 from contextlib import asynccontextmanager
@@ -208,7 +209,47 @@ def _render(doc_id: str, page_no: int, quote: str, status: str, crop: bool) -> t
 
 
 async def api_docs(request: Request) -> JSONResponse:
-    return JSONResponse([_doc_info(d) for d in DOCS])
+    return JSONResponse([_doc_info(d) for d in DOCS] + _library_uploads())
+
+
+LIBRARY_DIR = ROOT / "output" / "library"
+
+
+def _library_uploads() -> list[dict[str, Any]]:
+    """Files added to the library from the setup screen. Uploaded PDFs can be checked against the spec."""
+    out = []
+    for path in sorted(LIBRARY_DIR.glob("*")) if LIBRARY_DIR.exists() else []:
+        doc_id = f"lib_{path.stem}"
+        UPLOADED_DOCS[doc_id] = path
+        UPLOADED_BY_FILE[path.name] = doc_id
+        info: dict[str, Any] = {"id": doc_id, "group": "Uploaded", "label": path.name, "file": path.name, "uploaded": True}
+        if path.suffix.lower() == ".pdf":
+            try:
+                with pymupdf.open(path) as pdf:
+                    info.update(kind="pdf", pages=pdf.page_count)
+            except Exception:  # a damaged PDF still shows, marked unreadable
+                info.update(kind="pdf", pages=None, error="Can't be read as a PDF")
+        else:
+            info.update(kind="text")
+        out.append(info)
+    return out
+
+
+async def api_library_upload(request: Request) -> JSONResponse:
+    form = await request.form()
+    files = [f for f in form.getlist("files") if hasattr(f, "read")]
+    if not files:
+        return JSONResponse({"error": "Choose at least one file to add."}, status_code=400)
+    LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
+    added = []
+    for f in files:
+        data = await f.read()
+        try:
+            _save_upload(getattr(f, "filename", "document.pdf"), data, LIBRARY_DIR, "document")
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        added.append(Path(getattr(f, "filename", "document.pdf")).name)
+    return JSONResponse({"added": added, "docs": [_doc_info(d) for d in DOCS] + _library_uploads()})
 
 
 async def api_doc_text(request: Request) -> JSONResponse:
@@ -350,6 +391,30 @@ def _discovery_reason(use: dict[str, Any]) -> tuple[str | None, str | None]:
     return reason, (bids[0].get("need_by") if bids else None)
 
 
+# Review parameters from the setup screen (order date and as-of date), for the request being handled.
+PARAMS: ContextVar[dict[str, str]] = ContextVar("PARAMS", default={})
+DATE_ARGS = {"order_date": "order_date", "as_of": ("as_of", "today", "data_date")}
+
+
+def _params(body: dict[str, Any]) -> dict[str, str]:
+    """Only well-formed YYYY-MM-DD dates are accepted."""
+    raw = body.get("params") or {}
+    out = {}
+    for k in ("order_date", "as_of"):
+        v = str(raw.get(k) or "").strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+            out[k] = v
+    return out
+
+
+def _apply_params(args: dict[str, Any], shown: dict[str, Any]) -> None:
+    p = PARAMS.get()
+    for src, names in DATE_ARGS.items():
+        for name in (names if isinstance(names, tuple) else (names,)):
+            if src in p and name in args:
+                args[name] = shown[name] = p[src]
+
+
 def _wire(key: str, inputs: dict[str, Any], cut: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """Arguments for one agent: its own documents, plus whichever upstream outputs exist. `cut` leaves one out.
 
@@ -403,6 +468,7 @@ def _wire(key: str, inputs: dict[str, Any], cut: str | None = None) -> tuple[dic
         if "leveler" in use:
             args["bid_leveler_output"] = use["leveler"]
             shown["bid_leveler_output"] = _ref("leveler", use["leveler"])
+    _apply_params(args, shown)
     return args, shown
 
 
@@ -503,6 +569,7 @@ async def api_run_agent(request: Request) -> JSONResponse:
     """
     body = await _body(request)
     key, inputs = body.get("key"), _inputs(body)
+    PARAMS.set(_params(body))
     if key not in TOOLS:
         return JSONResponse({"error": f"unknown agent {key!r}"}, status_code=400)
     if key in LLM_AGENTS and body.get("mode") != "live":
@@ -539,12 +606,17 @@ async def api_run_demo(request: Request) -> JSONResponse:
 
     The LLM agents reuse what the page already has (saved or live); otherwise their saved real runs.
     """
-    page = _inputs(await _body(request))
+    body = await _body(request)
+    page = _inputs(body)
+    PARAMS.set(_params(body))
+    only = set(body.get("agents") or ORDER)  # the agents whose documents are in the review packet
     t0 = time.perf_counter()
     inputs: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
     async with _session() as session:
         for key in ORDER:
+            if key not in only:
+                continue
             if key in LLM_AGENTS and page.get(key):  # keep the page's own result (it may be a live run)
                 saved_id = (_load_json(SAVED[key]) or {}).get("run_id")
                 step = {"key": key, "tool": TOOLS[key], "arguments": _wire(key, inputs)[1], "output": page[key],
@@ -660,6 +732,13 @@ async def api_upload_spec(request: Request) -> JSONResponse:
     """Fast live Spec Compliance check on user-uploaded PDF/TXT files via MCP."""
     form = await request.form()
     datasheet = form.get("datasheet")
+    lib_name = Path(str(form.get("library_file") or "")).name
+    if lib_name and (LIBRARY_DIR / lib_name).is_file():
+        class _LibFile:  # a library file read as if it were uploaded again
+            filename = lib_name
+            async def read(self) -> bytes:
+                return (LIBRARY_DIR / lib_name).read_bytes()
+        datasheet = _LibFile()
     if datasheet is None or not hasattr(datasheet, "read"):
         return JSONResponse({"error": "Please attach a vendor datasheet (.pdf or .txt)."}, status_code=400)
 
@@ -726,6 +805,65 @@ async def api_upload_spec(request: Request) -> JSONResponse:
     return JSONResponse({"step": step})
 
 
+# ---------- reviews: a person's decision on a finding, kept as an append-only audit log ----------
+REVIEWS_PATH = Path(os.getenv("AMBER_REVIEWS_PATH", str(ROOT / "output" / "reviews.jsonl")))
+DECISIONS = {"confirmed": "Confirmed, act on it", "accepted": "Accepted as is", "not_an_issue": "Not an issue",
+             "reopened": "Reopened"}
+
+
+def _review_log() -> list[dict[str, Any]]:
+    if not REVIEWS_PATH.exists():
+        return []
+    return [json.loads(line) for line in REVIEWS_PATH.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _latest_reviews() -> dict[str, dict[str, Any]]:
+    """The newest entry for each finding key; a "reopened" entry means it is open again."""
+    latest: dict[str, dict[str, Any]] = {}
+    for entry in _review_log():
+        latest[entry["key"]] = entry
+    return {k: v for k, v in latest.items() if v.get("decision") != "reopened"}
+
+
+async def api_reviews(request: Request) -> JSONResponse:
+    return JSONResponse({"reviews": _latest_reviews(), "decisions": DECISIONS})
+
+
+async def api_review(request: Request) -> JSONResponse:
+    """Record decisions for one or more findings. Body: {reviewer, decision, note, findings: [{key, ...}]}."""
+    body = await _body(request)
+    reviewer = str(body.get("reviewer") or "").strip()[:80]
+    decision = body.get("decision")
+    items = body.get("findings") or []
+    if not reviewer:
+        return JSONResponse({"error": "Enter your name so the review log shows who decided."}, status_code=400)
+    if decision not in DECISIONS:
+        return JSONResponse({"error": f"Unknown decision {decision!r}."}, status_code=400)
+    if not items or not all(isinstance(i, dict) and i.get("key") for i in items):
+        return JSONResponse({"error": "No findings to review."}, status_code=400)
+    note = str(body.get("note") or "").strip()[:1000]
+    at = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    REVIEWS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    keep = ("key", "agent", "run_id", "finding_id", "item_id", "topic", "status")
+    with REVIEWS_PATH.open("a", encoding="utf-8") as f:
+        for i in items:
+            entry = {k: str(i.get(k, ""))[:300] for k in keep}
+            entry.update(decision=decision, note=note, reviewer=reviewer, at=at)
+            f.write(json.dumps(entry) + "\n")
+    return JSONResponse({"saved": len(items), "reviews": _latest_reviews()})
+
+
+async def api_reviews_csv(request: Request) -> Response:
+    """The full review log, every decision in order, as CSV."""
+    buf = io.StringIO()
+    cols = ["at", "reviewer", "decision", "note", "agent", "item_id", "topic", "status", "run_id", "finding_id", "key"]
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+    w.writeheader()
+    w.writerows(_review_log())
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="amber_review_log.csv"'})
+
+
 async def index(request: Request) -> HTMLResponse:
     return HTMLResponse(PAGE_FILE.read_text(encoding="utf-8"))
 
@@ -742,6 +880,10 @@ app = Starlette(
         Route("/api/run-demo", api_run_demo, methods=["POST"]),
         Route("/api/ripple", api_ripple, methods=["POST"]),
         Route("/api/whatif", api_whatif, methods=["POST"]),
+        Route("/api/reviews", api_reviews),
+        Route("/api/library/upload", api_library_upload, methods=["POST"]),
+        Route("/api/review", api_review, methods=["POST"]),
+        Route("/api/reviews.csv", api_reviews_csv),
         Route("/api/upload-spec", api_upload_spec, methods=["POST"]),
         Mount("/proofs", app=StaticFiles(directory=str(PROOFS_ROOT)), name="proofs"),
     ]

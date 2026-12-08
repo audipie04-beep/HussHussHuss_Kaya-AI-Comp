@@ -477,6 +477,121 @@
   .fold > summary .count { margin-left: auto; }
   .fold:not([open]) { padding-bottom: 0; }
 
+  /* presenter / production switch */
+  .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--line2); border: 1px solid var(--line); border-radius: 9px; }
+  .seg button { border: 0; background: transparent; color: var(--ink2); font-size: .8rem; font-weight: 600; padding: 5px 11px; border-radius: 6px; }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(16,24,40,.1), 0 0 0 1px var(--line); }
+  .seg button:hover:not([aria-pressed="true"]) { color: var(--ink); }
+  .prod-only { display: none; }
+  body.mode-prod .prod-only { display: revert; }
+  body.mode-prod .demo-only, body.mode-prod .say { display: none !important; }
+  body.mode-prod .page-h p.prod-only { display: block; font-size: .86rem; }
+
+  /* production overview */
+  .ops { margin-bottom: 16px; }
+  .otiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .otile { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; box-shadow: var(--shadow); position: relative; }
+  .otile .k { font-size: .7rem; color: var(--ink3); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+  .otile .v { font-size: 1.45rem; font-weight: 650; letter-spacing: -.02em; margin-top: 2px; }
+  .otile .v .of { font-size: .9rem; color: var(--ink3); font-weight: 500; margin-left: 3px; }
+  .otile .s { font-size: .76rem; color: var(--ink2); }
+  .otile.ok::after, .otile.warn::after { content: ""; position: absolute; top: 14px; right: 14px; width: 8px; height: 8px; border-radius: 50%; background: #12b76a; }
+  .otile.warn::after { background: #f79009; }
+  .oempty { padding: 18px; color: var(--ink2); font-size: .88rem; }
+  .ocharts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .ochart, .oqueue { padding: 14px 16px 16px; }
+  .och { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .och b { font-size: .92rem; font-weight: 600; }
+  .olegend { display: flex; gap: 14px; font-size: .76rem; color: var(--ink2); margin-bottom: 8px; }
+  .olegend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .obars { display: grid; gap: 7px; }
+  .obar { display: grid; grid-template-columns: 170px minmax(0, 1fr) 42px; align-items: center; gap: 10px; }
+  .oname { border: 0; background: none; padding: 0; text-align: left; font-size: .8rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .oname b { color: var(--ink3); font-weight: 600; margin-right: 4px; }
+  .oname:hover { color: var(--accent); }
+  .otrack { height: 18px; position: relative; }
+  .otrack.stack { display: flex; gap: 2px; }
+  .otrack.stack span { min-width: 4px; display: grid; place-items: center; font-size: .68rem; font-weight: 600; cursor: default; }
+  .otrack.stack span:first-child { border-radius: 0; }
+  .otrack.stack span:last-child { border-radius: 0 4px 4px 0; }
+  .otrack.stack .none { color: var(--ink3); font-weight: 500; place-items: center start; }
+  .otrack.conf { background: var(--line2); border-radius: 0 4px 4px 0; }
+  .cbar { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .cbar.low { background: var(--accent); opacity: .55; }
+  .thr { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px dashed var(--ink2); }
+  .oval { font-size: .78rem; text-align: right; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .oaxis { position: relative; height: 16px; margin: 4px 52px 0 180px; font-size: .68rem; color: var(--ink3); }
+  .oaxis span { position: absolute; transform: translateX(-50%); }
+  .oaxis span:first-child { transform: none; }
+  .oaxis span:last-child { transform: translateX(-100%); }
+  .oqueue .tablewrap { max-height: 420px; }
+  .qwhy { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; max-width: 520px; }
+  .charttip { position: fixed; z-index: 70; background: var(--ink); color: var(--card); font-size: .76rem; line-height: 1.4; padding: 7px 10px; border-radius: 7px; pointer-events: none; box-shadow: var(--shadow-lg); max-width: 260px; }
+  @media (max-width: 1280px) { .otiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ocharts { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .otiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .obar { grid-template-columns: 110px minmax(0, 1fr) 38px; } .oaxis { margin-left: 120px; } }
+
+  /* production: setup screen */
+  body.setup-open .layout { grid-template-columns: minmax(0, 1fr); }
+  body.setup-open .layout > aside, body.setup-open main > :not(#setup), body.setup-open #runBtn, body.setup-open #clearBtn, body.setup-open #startOverBtn { display: none !important; }
+  body.mode-prod:not(.setup-open) #setup { display: none !important; }
+  .setup { max-width: 1240px; margin: 8px auto 0; }
+  .setup-h h1 { font-size: 1.6rem; font-weight: 650; letter-spacing: -.022em; margin: 0 0 4px; }
+  .setup-h p { margin: 0 0 20px; color: var(--ink2); }
+  .setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+  .lib { padding: 16px 18px 10px; }
+  .lib-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .lib-h b, .params > b { font-size: 1rem; font-weight: 600; }
+  .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; color: var(--ink3); font-size: .84rem; margin-bottom: 8px; transition: border-color .15s, background .15s; }
+  .drop.over { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+  .lgroup { padding: 10px 0 6px; border-top: 1px solid var(--line2); }
+  .lgroup:first-of-type { border-top: 0; }
+  .lgh { display: flex; justify-content: space-between; align-items: center; font-size: .8rem; font-weight: 600; color: var(--ink2); margin: 0 0 4px; }
+  .lrow { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: .88rem; }
+  .lrow:hover { background: var(--hover); }
+  .lrow input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+  .lrow:not(.on) .lname { color: var(--ink3); }
+  .lname { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .lfile { font-size: .74rem; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lmeta { font-size: .76rem; color: var(--ink3); white-space: nowrap; }
+  .setup-side { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow: auto; border-radius: var(--r); }
+  .params { padding: 16px 18px 18px; display: grid; gap: 12px; }
+  .rfield { display: grid; gap: 5px; font-size: .8rem; font-weight: 600; color: var(--ink2); }
+  .rfield input, .rfield textarea, .qbar select { font: inherit; font-size: .9rem; font-weight: 400; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .rfield input:focus, .rfield textarea:focus, .qbar select:focus { outline: 2px solid var(--accent-line); border-color: var(--accent); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ready { border-top: 1px solid var(--line2); padding-top: 10px; display: grid; gap: 4px; }
+  .readyh { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; }
+  .rrow { display: grid; grid-template-columns: 10px minmax(0, 1fr); column-gap: 10px; align-items: center; font-size: .85rem; }
+  .rrow .rwhy { grid-column: 2; line-height: 1.3; }
+  .rdot { width: 8px; height: 8px; border-radius: 50%; background: #12b76a; }
+  .rrow.is-no .rdot { background: transparent; border: 1.5px solid var(--ink3); }
+  .rrow.is-no > span:nth-child(2) { color: var(--ink3); }
+  .startbtn { width: 100%; padding: 11px 14px; font-size: .92rem; margin-top: 4px; }
+  /* production: review workflow */
+  .qbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 12px; }
+  .qbar .seg .n { color: var(--ink3); font-weight: 500; margin-left: 2px; }
+  .qtable .ck { width: 34px; } .qtable .ck input { accent-color: var(--accent); width: 15px; height: 15px; }
+  .qtable .act { width: 190px; }
+  .qtable tr.is-done td { background: var(--line2); }
+  .qtable tr.is-done td:not(.act) { color: var(--ink3); }
+  .rv { display: grid; gap: 3px; justify-items: start; }
+  .rvnote { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+  .p-rv-confirmed { background: var(--red-bg); color: var(--red); } .p-rv-accepted { background: var(--amber-bg); color: var(--amber); } .p-rv-not_an_issue { background: var(--green-bg); color: var(--green); }
+  .qmore { margin-top: 10px; } .qempty { padding: 18px 4px 8px; color: var(--ink2); font-size: .9rem; }
+  .rform { display: grid; gap: 14px; max-width: 620px; background: var(--card); padding: 18px; border-radius: 12px; border: 1px solid var(--line); }
+  .rfind { display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; }
+  .rlist { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 6px; font-size: .86rem; }
+  .rform fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .rform legend { font-size: .8rem; font-weight: 600; color: var(--ink2); margin-bottom: 6px; }
+  .rform fieldset label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; font-size: .88rem; color: var(--ink2); }
+  .rform fieldset label b { display: block; color: var(--ink); font-weight: 600; }
+  .rform fieldset label:has(input:checked) { border-color: var(--accent); background: var(--accent-bg); }
+  .rform input[type=radio] { accent-color: var(--accent); margin-top: 3px; }
+  .ractions { display: flex; justify-content: flex-end; gap: 8px; }
+  /* production tiles: sentence case labels */
+  .otile .k { text-transform: none; letter-spacing: 0; font-size: .8rem; font-weight: 500; color: var(--ink2); }
+  @media (max-width: 1000px) { .setup-grid { grid-template-columns: 1fr; } .setup-side { order: -1; position: sticky; top: 68px; z-index: 5; max-height: 55vh; box-shadow: var(--shadow-lg); } }
+
   /* theme toggle icons */
   #themeBtn .i-sun { display: none; }
   [data-theme="dark"] #themeBtn .i-sun { display: block; }
@@ -567,23 +682,29 @@
     <div class="vsep"></div>
     <div class="crumbs">Project Alpha &nbsp;/&nbsp; <b>480V switchgear</b> &nbsp;<span class="tool">SWGR-480V-01</span></div>
     <div class="grow"></div>
+    <div class="seg" role="group" aria-label="Dashboard version">
+      <button id="modePresenter" aria-pressed="true" title="Demo version, with presenter notes and the agent-connection demo">Presenter</button>
+      <button id="modeProd" aria-pressed="false" title="Production version: only what engineers need to run and check the agents">Production</button>
+    </div>
     <span class="status" id="conn" title="Agents are called through the MCP server"><span class="dot"></span>Connecting…</span>
     <div class="tb-group">
       <button class="iconbtn" id="themeBtn" title="Switch to dark theme" aria-label="Switch to dark theme">
         <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       </button>
-      <label class="switch" title="Show the short notes that explain each result"><input type="checkbox" id="notesToggle" checked /><span class="track"></span>Notes</label>
+      <label class="switch demo-only" title="Show the short notes that explain each result"><input type="checkbox" id="notesToggle" checked /><span class="track"></span>Notes</label>
       <button class="btn ghost" id="usageBtn" aria-controls="usageDrawer" aria-expanded="false" title="Tokens and cost for every agent and the whole system">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Usage <span class="usage-badge" id="usageBadge">$0</span></button>
       <button class="btn ghost" id="uploadBtn" title="Check your own vendor datasheet (PDF) against the spec, live through MCP">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>Upload PDF</button>
       <button class="btn ghost" id="clearBtn" title="Clear every result on the page">Clear</button>
+      <button class="btn ghost prod-only" id="startOverBtn" onclick="startOver()" title="Clear the results and set up a new review">Start over</button>
     </div>
     <button class="btn primary" id="runBtn">Run all agents</button>
   </div>
 </header>
 
+<div class="charttip" id="chartTip" role="tooltip" hidden></div>
 <div class="scrim" id="usageScrim"></div>
 <section class="drawer" id="usageDrawer" role="dialog" aria-modal="true" aria-labelledby="usageTitle" aria-hidden="true">
   <div class="drawer-h"><b id="usageTitle">Tokens and cost</b><span class="muted small">every agent, and the whole system</span><div class="grow"></div><button class="x" id="usageClose" aria-label="Close usage panel">×</button></div>
@@ -597,18 +718,23 @@
   </aside>
 
   <main>
+    <section id="setup" class="prod-only setup" aria-label="Start a review"></section>
     <div class="page-h">
       <div>
         <h1>Procurement review</h1>
-        <p>Nine agents check one switchgear package from pre-award through post-award. Each one runs on its own from the input documents, and uses the results of the agents before it when they exist. Every answer comes through the MCP server and cites its source.</p>
+        <p class="prod-only" id="prodLine"></p>
+        <p class="demo-only">Nine agents check one switchgear package from pre-award through post-award. Each one runs on its own from the input documents, and uses the results of the agents before it when they exist. Every answer comes through the MCP server and cites its source.</p>
       </div>
       <div class="grow"></div>
-      <button class="btn" onclick="scrollToId('links')">How agents connect ↓</button>
+      <button class="btn demo-only" onclick="scrollToId('links')">How agents connect ↓</button>
+      <button class="btn prod-only" onclick="startOver()">Start over</button>
+      <button class="btn prod-only" onclick="scrollToId('reviewQueue')">Review queue</button>
     </div>
     <div class="kpis" id="kpis"></div>
+    <section class="prod-only ops" id="ops" aria-label="Production overview"></section>
     <div id="outdated"></div>
     <div id="steps"></div>
-    <section class="panel" id="links" style="scroll-margin-top:90px">
+    <section class="panel demo-only" id="links" style="scroll-margin-top:90px">
       <div class="links-h"><div><h2>How the agents connect</h2><div class="muted small">Each agent passes its structured output to the next. Cut a link to run the downstream agent again without that one input.</div></div></div>
       <div class="links-b">
         <div class="say" id="linksNote"></div>
@@ -740,7 +866,7 @@ async function loadDocs() {
       <span class="ext ${ext}">${ext.toUpperCase()}</span>${esc(d.label)}
       <span class="meta">${d.kind === "pdf" ? d.pages + " pages" : d.kind === "csv" ? d.rows + " rows" : ""}</span></button>`; }).join("")}
   `).join("");
-  render();
+  render(); applySetup();
 }
 const docById = (id) => DOCS.find((d) => d.id === id);
 const docByFile = (file) => DOCS.find((d) => d.file === file);
@@ -813,6 +939,7 @@ async function loadTools() {
     const r = await (await fetch("/api/tools")).json();
     $("#conn").innerHTML = `<span class="dot on"></span>MCP connected`;
     $("#toolCount").textContent = r.tools.length + " live";
+    TOOL_COUNT = r.tools.length; renderOps();
     $("#toolList").innerHTML = r.tools.map((t) => `<code title="${esc(t.description)}">${esc(t.name)}</code>`).join("");
   } catch (e) {
     $("#conn").innerHTML = `<span class="dot off"></span>MCP server not reachable`;
@@ -826,7 +953,7 @@ async function runOne(key, mode = "saved", { scroll = false } = {}) {
   RUNNING.add(key); render();
   const t0 = Date.now();
   try {
-    const data = await post("/api/run-agent", { key, mode, inputs: inputsFor(key) });
+    const data = await post("/api/run-agent", { key, mode, inputs: inputsFor(key), ...runScope() });
     RUNNING.delete(key);
     setStep(data.step);
     render([key]);
@@ -864,13 +991,14 @@ async function runAll() {
   const keep = {};
   for (const k of KEYS) if (AGENTS[k].llm && STEPS[k] && status(k) === "done" && !STEPS[k].saved) keep[k] = STEPS[k].output;
   try {
-    const data = await post("/api/run-demo", { inputs: keep });
+    const data = await post("/api/run-demo", { inputs: keep, ...runScope() });
     STEPS = {};
     Object.keys(LINK_STATE).forEach((id) => delete LINK_STATE[id]);
     for (const s of data.steps) { // reveal one by one so the chain is visible
       RUNNING.delete(s.key); setStep(s); render([s.key]); if (!document.hidden) await sleep(180);
     }
-    toast(`All ${KEYS.length} agents finished in ${(data.total_elapsed_ms / 1000).toFixed(1)} s, each using the results before it.`);
+    RUNNING.clear(); render();
+    toast(`${data.steps.length === KEYS.length ? `All ${KEYS.length}` : `${data.steps.length} of ${KEYS.length}`} agents finished in ${(data.total_elapsed_ms / 1000).toFixed(1)} s, each using the results before it.`);
   } catch (e) {
     RUNNING.clear(); render();
     toast("Run failed: " + esc(e.message), "err", 9000);
@@ -894,6 +1022,7 @@ function clearRuns() {
 
 // ============ top-level rendering ============
 function render(fresh = []) {
+  renderOps();
   renderUsageBadge(); if (usageOpen()) renderUsage();
   renderKpis(); renderPipe(); renderOutdated(); renderSteps(fresh); renderLinks();
   $("#runBtn").disabled = anyRunning(); $("#clearBtn").disabled = anyRunning() || !Object.keys(STEPS).length;
@@ -1008,9 +1137,11 @@ function footer(step) {
     <span>Confidence <b>${o.overall_confidence != null ? Math.round(o.overall_confidence * 100) + "%" : "—"}</b></span>
     ${o.needs_human ? `<span title="${esc(o.human_reason || "")}">${pill("human", "Needs a person")}</span>` : ""}
     <div class="grow"></div>
+    <span class="prod-only">Run <code class="tool">${esc(o.run_id || "—")}</code></span>
     <span>${step.saved ? "Loaded" : "Ran"} ${fmtTime(step.ranAt)}</span>
     <button class="linkbtn" aria-controls="${id}" onclick="const p=document.getElementById('${id}');p.hidden=!p.hidden">Input and JSON output</button>
   </div><div id="${id}" hidden style="padding:0 22px 18px">
+    ${o.needs_human && o.human_reason ? `<div class="sub-h">Why a person must check</div><div class="small" style="margin-bottom:6px">${esc(o.human_reason)}</div>` : ""}
     <div class="sub-h">Arguments sent to ${esc(step.tool)}</div><pre class="json">${esc(JSON.stringify(step.arguments, null, 2))}</pre>
     <div class="sub-h">Structured output</div><pre class="json">${esc(JSON.stringify(o, null, 2))}</pre></div>`;
 }
@@ -1271,7 +1402,7 @@ function renderPostAward(step) {
   }).join("");
   return `
     <div class="say">After Vendor C wins the bid, the auditor checks what it sends back against the signed PO, with rules and no AI model ($0). The <mark>order acknowledgment</mark> must confirm every PO term (a term it leaves out counts as not confirmed), and the <mark>invoice</mark> must match the PO and the delivery receipt before anyone pays. Switch between the two sample sets below. Both are made up for the demo.</div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+    <div class="demo-only" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px">
       <span class="small muted" style="font-weight:600">Test case:</span>
       <button class="btn sm ${activeCase === "sneaky" ? "primary" : ""}" onclick="runPostAwardCase('sneaky')">Sneaky seller (traps)</button>
       <button class="btn sm ${activeCase === "clean" ? "primary" : ""}" onclick="runPostAwardCase('clean')">Clean order (all match)</button>
@@ -1470,6 +1601,297 @@ $("#runBtn").onclick = runAll;
 $("#clearBtn").onclick = clearRuns;
 $("#uploadBtn").onclick = openUploadModal;
 
+// ============ production overview: health, charts, review queue ============
+let TOOL_COUNT = null;
+// Status colors: the fixed status palette (good, warning, critical), checked with the palette validator in
+// both themes. "Missing" and "unclear" share warning, as their badges already do. Low-contrast amber is
+// relieved by counts on the bars, the legend, and the table view.
+const STATUS_SET = [
+  { id: "complies", label: "Complies", color: "#0aac23", ink: "#fff", match: ["complies"] },
+  { id: "info", label: "Needs info", color: "#fbb315", ink: "#1f1300", match: ["missing", "unclear"] },
+  { id: "deviates", label: "Deviates", color: "#dc3c3d", ink: "#fff", match: ["deviates"] },
+];
+const opsTable = { findings: false };
+function opsData() {
+  return KEYS.filter((k) => STEPS[k]).map((k) => {
+    const o = STEPS[k].output || {}, f = o.findings || [];
+    const ev = f.flatMap((x) => x.evidence || []);
+    return { k, name: AGENTS[k].name, n: AGENTS[k].n, o, findings: f,
+      counts: STATUS_SET.map((s) => f.filter((x) => s.match.includes(x.status)).length),
+      conf: o.overall_confidence, human: !!o.needs_human, evOk: ev.filter((e) => e.verified).length, evAll: ev.length };
+  });
+}
+function tip(e, html) {
+  const el = $("#chartTip"); el.innerHTML = html; el.hidden = false;
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.min(e.clientX + 14, innerWidth - r.width - 8) + "px";
+  el.style.top = Math.max(8, e.clientY - r.height - 12) + "px";
+}
+function untip() { $("#chartTip").hidden = true; }
+function renderOps() {
+  const host = $("#ops"); if (!host) return;
+  const rows = opsData();
+  const allF = rows.flatMap((r) => r.findings.map((f) => ({ ...f, k: r.k, agent: r.name, n: r.n })));
+  const evOk = rows.reduce((s, r) => s + r.evOk, 0), evAll = rows.reduce((s, r) => s + r.evAll, 0);
+  const humans = rows.filter((r) => r.human).length;
+  const cost = rows.reduce((s, r) => s + (rowCost(r.k, STEPS[r.k]).value || 0), 0);
+  const est = rows.some((r) => rowCost(r.k, STEPS[r.k]).estimate);
+  const secs = rows.reduce((s, r) => s + (r.o.time_seconds || 0), 0);
+  const openCount = () => allF.filter((f) => (f.needs_human || f.status !== "complies") && !REVIEWS[fkey(f)]).length;
+  const tile = (k, v, s, cls = "") => `<div class="otile ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  const tiles = `<div class="otiles">
+    ${tile("MCP tools", TOOL_COUNT == null ? "—" : `${TOOL_COUNT}`, TOOL_COUNT == null ? "connecting" : "online over stdio", TOOL_COUNT ? "ok" : "")}
+    ${tile("Results run", `${rows.length}<span class="of">/ ${KEYS.length}</span>`, rows.length ? `${rows.filter((r) => STEPS[r.k].saved).length} loaded from saved runs` : "nothing run yet")}
+    ${tile("Open reviews", rows.length ? `${openCount()}` : "—", rows.length ? `${humans} of ${rows.length} results sent to a person` : "run the agents", openCount() ? "warn" : "ok")}
+    ${tile("Quotes verified", evAll ? `${Math.round((evOk / evAll) * 100)}%` : "—", evAll ? `${evOk.toLocaleString()} of ${evAll.toLocaleString()} found in their source` : "no evidence yet", evAll && evOk === evAll ? "ok" : "")}
+    ${tile("AI cost", rows.length ? `${est ? "≈ " : ""}${fmtUsd(cost)}` : "—", rows.length ? "results on the page" : "Gemini, agents 1, 2, 7")}
+    ${tile("Run time", rows.length ? `${secs < 1 ? secs.toFixed(2) : secs.toFixed(1)} s` : "—", rows.length ? "sum over the results" : "per result in each card")}
+  </div>`;
+  if (!rows.length) {
+    host.innerHTML = tiles + `<div class="panel oempty">Run the agents to see findings, confidence and the review queue.</div>`;
+    return;
+  }
+  // Findings by agent: 100% stacked bars, status palette, counts on segments that fit, total at the end.
+  const legend = `<div class="olegend">${STATUS_SET.map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join("")}</div>`;
+  const fBars = rows.map((r) => {
+    const tot = r.counts.reduce((a, b) => a + b, 0);
+    const segs = tot ? r.counts.map((c, i) => c ? `<span class="seg-${i}" style="flex:${c};background:${STATUS_SET[i].color};color:${STATUS_SET[i].ink}"
+        onmousemove="tip(event, '<b>${esc(r.name)}</b><br>${STATUS_SET[i].label}: ${c} of ${tot} (${Math.round(c / tot * 100)}%)')" onmouseleave="untip()">${c / tot >= 0.09 ? c : ""}</span>` : "").join("") : `<span class="none">no findings</span>`;
+    return `<div class="obar"><button class="oname" onclick="scrollToId('step-${r.k}')" title="Go to ${esc(r.name)}"><b>${r.n}</b> ${esc(r.name)}</button><div class="otrack stack">${segs}</div><div class="oval">${tot}</div></div>`;
+  }).join("");
+  const fTable = `<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Agent</th>${STATUS_SET.map((s) => `<th class="r">${s.label}</th>`).join("")}<th class="r">Total</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.name)}</td>${r.counts.map((c) => `<td class="r">${c}</td>`).join("")}<td class="r"><b>${r.counts.reduce((a, b) => a + b, 0)}</b></td></tr>`).join("")}</tbody></table></div>`;
+  // Lowest finding confidence by agent, with the 70% handoff line.
+  const cBars = rows.map((r) => {
+    const v = r.conf == null ? null : Math.round(r.conf * 100);
+    return `<div class="obar"><button class="oname" onclick="scrollToId('step-${r.k}')" title="Go to ${esc(r.name)}"><b>${r.n}</b> ${esc(r.name)}</button>
+      <div class="otrack conf"><span class="cbar${v != null && v < 70 ? " low" : ""}" style="width:${v ?? 0}%" onmousemove="tip(event, '<b>${esc(r.name)}</b><br>Lowest finding confidence: ${v ?? "—"}%${v != null && v < 70 ? "<br>Below 70%: sent to a person" : ""}')" onmouseleave="untip()"></span><span class="thr" style="left:70%"></span></div>
+      <div class="oval">${v == null ? "—" : v + "%"}</div></div>`;
+  }).join("");
+  // Review queue: every finding that is not a plain "complies", or that an agent sent to a person.
+  const rank = { deviates: 0, missing: 1, unclear: 2, complies: 3 };
+  const all = allF.filter((f) => f.needs_human || f.status !== "complies").map((f) => ({ ...f, key: fkey(f) }))
+    .sort((a, b) => (rank[a.status] ?? 4) - (rank[b.status] ?? 4) || (a.confidence ?? 1) - (b.confidence ?? 1));
+  const isDone = (f) => !!REVIEWS[f.key];
+  const nOpen = all.filter((f) => !isDone(f)).length;
+  const queue = all.filter((f) => (Q.view === "open" ? !isDone(f) : Q.view === "reviewed" ? isDone(f) : true)
+    && (Q.status === "all" || (Q.status === "deviates" ? f.status === "deviates" : f.status !== "deviates"))
+    && (Q.agent === "all" || f.k === Q.agent));
+  QUEUE = queue;
+  for (const key of [...SELECTED]) if (!queue.some((f) => f.key === key && !isDone(f))) SELECTED.delete(key);
+  const showAll = renderOps.all;
+  const qRows = (showAll ? queue : queue.slice(0, 12)).map((f) => {
+    const ev = (f.evidence || [])[0], rv = REVIEWS[f.key];
+    const action = rv
+      ? `<div class="rv"><span class="pill p-rv-${rv.decision}">${esc(DECISION_LABEL[rv.decision] || rv.decision)}</span><div class="small muted">${esc(rv.reviewer)}, ${esc(fmtWhen(rv.at))}</div>${rv.note ? `<div class="small rvnote" title="${esc(rv.note)}">${esc(rv.note)}</div>` : ""}<button class="linkbtn" onclick="reopenReview('${f.key}')">Reopen</button></div>`
+      : `<button class="btn sm" onclick="openReview(['${f.key}'])">Review</button>`;
+    return `<tr class="${rv ? "is-done" : ""}">
+      <td class="ck">${rv ? "" : `<input type="checkbox" aria-label="Select ${esc(pretty(f.topic))}" ${SELECTED.has(f.key) ? "checked" : ""} onchange="toggleSel('${f.key}', this.checked)">`}</td>
+      <td class="nw"><button class="linkbtn" onclick="scrollToId('step-${f.k}')">${esc(AGENTS[f.k].name)}</button></td>
+      <td><b>${esc(pretty(f.topic))}</b><div class="small muted qwhy">${esc(f.explanation || "")}</div></td>
+      <td>${pill(f.status)}</td><td class="r">${f.confidence != null ? Math.round(f.confidence * 100) + "%" : "—"}</td>
+      <td class="small muted">${ev ? `${esc(ev.file)}${ev.location ? ", " + esc(ev.location) : ""} ${ev.verified ? '<span class="ok" title="Quote found in the source">✓</span>' : '<span title="Quote not found in the source" style="color:var(--red)">✗</span>'}` : "—"}</td>
+      <td class="act">${action}</td></tr>`;
+  }).join("");
+  const seg = (v, label, n) => `<button aria-pressed="${Q.view === v}" onclick="Q.view='${v}';renderOps.all=false;renderOps()">${label} <span class="n">${n}</span></button>`;
+  const agentsIn = [...new Set(all.map((f) => f.k))];
+  const queueHtml = `
+    <div class="panel oqueue" id="reviewQueue">
+      <div class="och"><div><b>Review queue</b><div class="small muted">Every deviation and open question the agents found, most serious first. Decisions are saved on the server with who and when.</div></div>
+        <a class="btn sm" href="/api/reviews.csv" download>Export review log</a></div>
+      <div class="qbar">
+        <div class="seg">${seg("open", "Open", nOpen)}${seg("reviewed", "Reviewed", all.length - nOpen)}${seg("all", "All", all.length)}</div>
+        <select aria-label="Filter by status" onchange="Q.status=this.value;renderOps()">
+          <option value="all"${Q.status === "all" ? " selected" : ""}>All statuses</option>
+          <option value="deviates"${Q.status === "deviates" ? " selected" : ""}>Deviations only</option>
+          <option value="info"${Q.status === "info" ? " selected" : ""}>Needs info only</option></select>
+        <select aria-label="Filter by agent" onchange="Q.agent=this.value;renderOps()">
+          <option value="all">All agents</option>${agentsIn.map((k) => `<option value="${k}"${Q.agent === k ? " selected" : ""}>${esc(AGENTS[k].name)}</option>`).join("")}</select>
+        <div class="grow"></div>
+        ${SELECTED.size ? `<span class="small muted">${SELECTED.size} selected</span><button class="btn sm primary" onclick="openReview([...SELECTED])">Review selected</button>` : ""}
+      </div>
+      ${queue.length ? `<div class="tablewrap"><table class="qtable"><thead><tr><th class="ck"><input type="checkbox" aria-label="Select all open findings shown" onchange="selAll(this.checked)" ${queue.some((f) => !isDone(f)) && queue.filter((f) => !isDone(f)).every((f) => SELECTED.has(f.key)) ? "checked" : ""}></th><th>Agent</th><th>Finding</th><th>Status</th><th class="r">Confidence</th><th>Evidence</th><th>Decision</th></tr></thead><tbody>${qRows}</tbody></table></div>
+        ${queue.length > 12 ? `<button class="linkbtn qmore" onclick="renderOps.all=!renderOps.all;renderOps()">${showAll ? "Show fewer" : `Show all ${queue.length}`}</button>` : ""}`
+        : `<div class="qempty">${Q.view === "open" && all.length ? "Every finding here has been reviewed." : "No findings match these filters."}</div>`}
+    </div>`;
+  host.innerHTML = tiles + `
+    <div class="ocharts">
+      <div class="panel ochart">
+        <div class="och"><div><b>Findings by agent</b><div class="small muted">Share of each agent's findings by status; total at the right</div></div>
+          <button class="linkbtn" onclick="opsTable.findings=!opsTable.findings;renderOps()">${opsTable.findings ? "Show chart" : "Show as table"}</button></div>
+        ${opsTable.findings ? fTable : legend + `<div class="obars">${fBars}</div>`}
+      </div>
+      <div class="panel ochart">
+        <div class="och"><div><b>Lowest confidence by agent</b><div class="small muted">Below the 70% line, the result goes to a person</div></div></div>
+        <div class="obars">${cBars}</div>
+        <div class="oaxis"><span>0%</span><span style="left:70%">70%</span><span style="left:100%">100%</span></div>
+      </div>
+    </div>
+    ${queueHtml}`;
+}
+
+// ============ reviews (saved on the server, append-only log) ============
+let REVIEWS = {}, QUEUE = [];
+const SELECTED = new Set();
+const Q = { view: "open", status: "all", agent: "all" };
+const DECISION_LABEL = { confirmed: "Confirmed", accepted: "Accepted as is", not_an_issue: "Not an issue" };
+// A finding's identity is its content, so a decision survives a rerun that finds the same thing,
+// and an item reopens on its own when the agent's answer changes.
+function fkey(f) {
+  const s = [f.k, f.topic, f.status, f.expected, f.found].join("|");
+  let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return `${f.k}-${h.toString(36)}`;
+}
+const fmtWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
+async function loadReviews() { try { REVIEWS = (await (await fetch("/api/reviews")).json()).reviews || {}; renderOps(); } catch (_) {} }
+function toggleSel(key, on) { on ? SELECTED.add(key) : SELECTED.delete(key); renderOps(); }
+function selAll(on) { QUEUE.filter((f) => !REVIEWS[f.key]).forEach((f) => on ? SELECTED.add(f.key) : SELECTED.delete(f.key)); renderOps(); }
+function openReview(keys) {
+  const items = QUEUE.filter((f) => keys.includes(f.key));
+  if (!items.length) return;
+  $("#mTitle").textContent = items.length === 1 ? `Review: ${pretty(items[0].topic)}` : `Review ${items.length} findings`;
+  $("#mSub").textContent = items.length === 1 ? AGENTS[items[0].k].name : "The same decision and note apply to each";
+  $("#mBody").innerHTML = `<form id="reviewForm" class="rform">
+    ${items.length === 1 ? `<div class="rfind">${pill(items[0].status)} <span>${esc(items[0].explanation || "")}</span></div>` : `<ul class="rlist">${items.slice(0, 8).map((f) => `<li>${pill(f.status)} ${esc(AGENTS[f.k].short)}: ${esc(pretty(f.topic))}</li>`).join("")}${items.length > 8 ? `<li class="muted">and ${items.length - 8} more</li>` : ""}</ul>`}
+    <fieldset><legend>Decision</legend>
+      <label><input type="radio" name="decision" value="confirmed" checked><span><b>Confirmed</b> The issue is real. Act on it (ask the supplier, change the award or the order).</span></label>
+      <label><input type="radio" name="decision" value="accepted"><span><b>Accepted as is</b> The issue is real but acceptable for this project.</span></label>
+      <label><input type="radio" name="decision" value="not_an_issue"><span><b>Not an issue</b> The agent was wrong. Say why in the note.</span></label>
+    </fieldset>
+    <label class="rfield">Note <textarea name="note" rows="3" placeholder="What you decided and why"></textarea></label>
+    <label class="rfield">Reviewer <input name="reviewer" required value="${esc(WS.reviewer || "")}" placeholder="Your name"></label>
+    <div class="ractions"><button type="button" class="btn" onclick="closeModal()">Cancel</button><button type="submit" class="btn primary" id="reviewSave">Save decision</button></div>
+  </form>`;
+  $("#modal").classList.add("open");
+  $("#reviewForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.target);
+    if (fd.get("decision") === "not_an_issue" && !String(fd.get("note")).trim()) { toast("Add a note saying why it is not an issue.", "err"); return; }
+    $("#reviewSave").disabled = true;
+    try {
+      const data = await post("/api/review", { reviewer: fd.get("reviewer"), decision: fd.get("decision"), note: fd.get("note"),
+        findings: items.map((f) => ({ key: f.key, agent: f.k, run_id: STEPS[f.k]?.output?.run_id, finding_id: f.finding_id, item_id: STEPS[f.k]?.output?.item_id, topic: f.topic, status: f.status })) });
+      REVIEWS = data.reviews || {};
+      WS.reviewer = String(fd.get("reviewer")).trim(); saveWS();
+      items.forEach((f) => SELECTED.delete(f.key));
+      closeModal(); renderOps();
+      toast(`Saved ${data.saved} decision${data.saved > 1 ? "s" : ""}: ${DECISION_LABEL[fd.get("decision")].toLowerCase()}.`);
+    } catch (e) { $("#reviewSave").disabled = false; toast(esc(e.message), "err", 8000); }
+  };
+}
+async function reopenReview(key) {
+  const f = QUEUE.find((x) => x.key === key); if (!f) return;
+  try {
+    const data = await post("/api/review", { reviewer: WS.reviewer || "unknown", decision: "reopened", note: "",
+      findings: [{ key, agent: f.k, run_id: STEPS[f.k]?.output?.run_id, finding_id: f.finding_id, topic: f.topic, status: f.status }] });
+    REVIEWS = data.reviews || {}; renderOps(); toast("Reopened.");
+  } catch (e) { toast(esc(e.message), "err", 8000); }
+}
+
+// ============ production setup: library, parameters, start ============
+let WS = {};
+try { WS = JSON.parse(localStorage.getItem("amber.ws") || "{}"); } catch (_) {}
+const saveWS = () => { try { localStorage.setItem("amber.ws", JSON.stringify(WS)); } catch (_) {} };
+const STAGES = ["Project spec", "Vendor datasheets", "Bids", "Schedule", "Market data", "Alternatives catalog", "Post-award & history", "Uploaded"];
+function wsDocs() { return WS.docs || DOCS.filter((d) => !d.uploaded).map((d) => d.id); }
+function agentReady(k) {
+  const sel = new Set(wsDocs());
+  const missing = AGENTS[k].files.filter((f) => !sel.has(f));
+  if (k === "drafts" && !["spec", "leveler", "delivery"].some((d) => agentReady(d).ok)) return { ok: false, why: "needs agent 1, 2 or 4" };
+  return { ok: !missing.length, why: missing.length ? "needs " + missing.map((id) => DOCS.find((d) => d.id === id)?.label || id).join(", ") : "" };
+}
+const setupOpen = () => document.body.classList.contains("mode-prod") && !WS.started;
+function renderSetup() {
+  const host = $("#setup"); if (!host || !DOCS.length) return;
+  const sel = new Set(wsDocs());
+  const groups = STAGES.map((g) => [g, DOCS.filter((d) => d.group === g)]).filter(([, ds]) => ds.length);
+  const ready = KEYS.filter((k) => agentReady(k).ok);
+  const docRow = (d) => {
+    const ext = d.file.split(".").pop();
+    return `<label class="lrow${sel.has(d.id) ? " on" : ""}"><input type="checkbox" ${sel.has(d.id) ? "checked" : ""} onchange="toggleDoc('${d.id}', this.checked)">
+      <span class="ext ${ext}">${ext.toUpperCase()}</span><span class="lname">${esc(d.label)}<span class="lfile">${esc(d.file)}</span></span>
+      <span class="lmeta">${d.error ? `<span style="color:var(--red)">${esc(d.error)}</span>` : d.kind === "pdf" ? d.pages + " pages" : d.kind === "csv" ? d.rows + " rows" : "text"}</span>
+      ${d.uploaded && d.kind === "pdf" && !d.error ? `<button type="button" class="btn sm" onclick="event.preventDefault();checkLibraryPdf('${esc(d.file)}')">Check against spec</button>` : ""}
+      <button type="button" class="linkbtn" onclick="event.preventDefault();openDoc('${d.id}')">Open</button></label>`;
+  };
+  host.innerHTML = `
+    <div class="setup-h"><h1>Start a review</h1><p>Choose the documents for this package from the library, set the dates, and run the agents.</p></div>
+    <div class="setup-grid">
+      <section class="panel lib" aria-labelledby="libTitle">
+        <div class="lib-h"><div><b id="libTitle">Document library</b><div class="small muted">${sel.size} of ${DOCS.length} documents in this review</div></div>
+          <label class="btn sm" for="libFiles">Add documents</label><input id="libFiles" type="file" accept=".pdf,.txt,.md" multiple hidden onchange="uploadLibrary(this.files)"></div>
+        <div class="drop" id="libDrop">Drop PDF or text files here to add them to the library</div>
+        ${groups.map(([g, ds]) => `<div class="lgroup"><div class="lgh"><span>${esc(g)}</span><button type="button" class="linkbtn" onclick="groupSel(${esc(JSON.stringify(ds.map((d) => d.id)))}, ${!ds.every((d) => sel.has(d.id))})">${ds.every((d) => sel.has(d.id)) ? "Clear" : "Select all"}</button></div>${ds.map(docRow).join("")}</div>`).join("")}
+      </section>
+      <aside class="setup-side">
+        <form class="panel params" id="paramsForm">
+          <b>Review details</b>
+          <label class="rfield">Project<input name="project" required value="${esc(WS.project || "Project Alpha")}"></label>
+          <label class="rfield">Package<input name="package" required value="${esc(WS.package || "480V switchgear (SWGR-480V-01)")}"></label>
+          <div class="two"><label class="rfield">Order date<input type="date" name="order_date" required value="${esc(WS.order_date || "2026-12-10")}"></label>
+          <label class="rfield">As of<input type="date" name="as_of" required value="${esc(WS.as_of || "2026-12-06")}"></label></div>
+          <label class="rfield">Your name<input name="reviewer" required value="${esc(WS.reviewer || "")}" placeholder="Shown on every review decision"></label>
+          <div class="ready"><div class="readyh"><b>Agents</b><span class="small muted">${ready.length} of ${KEYS.length} can run</span></div>
+            ${KEYS.map((k) => { const r = agentReady(k); return `<div class="rrow ${r.ok ? "is-ok" : "is-no"}"><span class="rdot" aria-hidden="true"></span><span>${esc(AGENTS[k].name)}</span>${r.ok ? "" : `<span class="small muted rwhy">${esc(r.why)}</span>`}</div>`; }).join("")}
+          </div>
+          <button type="submit" class="btn primary startbtn" ${ready.length ? "" : "disabled"}>Run ${ready.length} agent${ready.length === 1 ? "" : "s"}</button>
+        </form>
+      </aside>
+    </div>`;
+  const drop = $("#libDrop");
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); uploadLibrary(e.dataTransfer.files); };
+  $("#paramsForm").onsubmit = (e) => { e.preventDefault(); startReview(new FormData(e.target)); };
+}
+function toggleDoc(id, on) { const s = new Set(wsDocs()); on ? s.add(id) : s.delete(id); WS.docs = [...s]; saveWS(); renderSetup(); }
+function groupSel(ids, on) { const s = new Set(wsDocs()); ids.forEach((id) => on ? s.add(id) : s.delete(id)); WS.docs = [...s]; saveWS(); renderSetup(); }
+function openDoc(id) { document.querySelector(`[data-open='${JSON.stringify([id])}']`)?.click(); }
+async function uploadLibrary(files) {
+  if (!files || !files.length) return;
+  const fd = new FormData(); [...files].forEach((f) => fd.append("files", f));
+  try {
+    const res = await fetch("/api/library/upload", { method: "POST", body: fd });
+    const data = await res.json(); if (!res.ok) throw new Error(data.error || res.statusText);
+    DOCS = data.docs; WS.docs = [...new Set([...wsDocs(), ...DOCS.filter((d) => data.added.includes(d.file)).map((d) => d.id)])]; saveWS();
+    renderSetup(); toast(`Added ${data.added.length} document${data.added.length > 1 ? "s" : ""} to the library.`);
+  } catch (e) { toast("Could not add the files: " + esc(e.message), "err", 8000); }
+}
+async function checkLibraryPdf(file) {
+  const fd = new FormData(); fd.append("library_file", file); fd.append("vendor_id", file.replace(/\.[^.]+$/, ""));
+  toast(`Checking ${esc(file)} against the spec. This calls the AI model and can take a minute.`, "ok", 6000);
+  try {
+    const res = await fetch("/api/upload-spec", { method: "POST", body: fd });
+    const data = await res.json(); if (!res.ok) throw new Error(data.error || res.statusText);
+    logUsage(data.step, "library PDF"); STEPS.spec = { ...data.step, ranAt: Date.now() };
+    WS.started = true; saveWS(); applySetup(); render(); scrollToId("step-spec");
+  } catch (e) { toast("Spec check failed: " + esc(e.message), "err", 9000); }
+}
+function startReview(fd) {
+  for (const k of ["project", "package", "order_date", "as_of", "reviewer"]) WS[k] = String(fd.get(k) || "").trim();
+  WS.started = true; saveWS(); applySetup();
+  runAll();
+}
+function applySetup() {
+  document.body.classList.toggle("setup-open", setupOpen());
+  const prod = document.body.classList.contains("mode-prod");
+  $("#prodLine").textContent = WS.project ? `${WS.project}, ${WS.package}. Ordered ${WS.order_date}, as of ${WS.as_of}. ${wsDocs().length} documents, ${KEYS.filter((k) => agentReady(k).ok).length} of ${KEYS.length} agents.` : "";
+  if (WS.project && prod) $(".crumbs").innerHTML = `${esc(WS.project)} &nbsp;/&nbsp; <b>${esc(WS.package)}</b>`;
+  if (setupOpen()) renderSetup();
+}
+function startOver() {
+  if (Object.keys(STEPS).length && !confirm("Start over? This clears the results on the page and the review setup. Saved review decisions stay in the review log.")) return;
+  STEPS = {}; RUNNING.clear(); SELECTED.clear(); USAGE_LOG.length = 0;
+  Object.keys(LINK_STATE).forEach((id) => delete LINK_STATE[id]);
+  WS = { reviewer: WS.reviewer }; saveWS();
+  render(); applySetup(); window.scrollTo(0, 0);
+  toast("Started over. Choose the documents and dates for the next review.");
+}
+// What a run sends in production: the dates from the setup screen and the agents the packet can run.
+function runScope() {
+  if (!document.body.classList.contains("mode-prod") || !WS.started) return {};
+  return { params: { order_date: WS.order_date, as_of: WS.as_of }, agents: KEYS.filter((k) => agentReady(k).ok) };
+}
+
 // ============ collapsible input panel ============
 function setSide(collapsed) {
   document.body.classList.toggle("side-collapsed", collapsed);
@@ -1477,6 +1899,17 @@ function setSide(collapsed) {
   $("#sideBtn").title = collapsed ? "Show input documents" : "Hide input documents";
   try { localStorage.setItem("amber.sideCollapsed", collapsed ? "1" : "0"); } catch (_) {}
 }
+function setMode(mode) {
+  const prod = mode === "production";
+  document.body.classList.toggle("mode-prod", prod);
+  $("#modeProd").setAttribute("aria-pressed", String(prod));
+  $("#modePresenter").setAttribute("aria-pressed", String(!prod));
+  try { localStorage.setItem("amber.mode", mode); } catch (_) {}
+  if (typeof applySetup === "function" && DOCS.length) applySetup();
+}
+$("#modePresenter").onclick = () => setMode("presenter");
+$("#modeProd").onclick = () => setMode("production");
+try { if (localStorage.getItem("amber.mode") === "production") setMode("production"); } catch (_) {}
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   const next = theme === "dark" ? "light" : "dark";
@@ -1591,6 +2024,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && usageOpe
 render();
 loadDocs();
 loadTools();
+loadReviews();
 </script>
 </body>
 </html>
