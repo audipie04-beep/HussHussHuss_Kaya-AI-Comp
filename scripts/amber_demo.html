@@ -2005,7 +2005,7 @@ $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme =
 {
   let saved = null;
   try { saved = localStorage.getItem("amber.theme"); } catch (_) {}
-  setTheme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  setTheme(saved === "dark" ? "dark" : "light");  // light unless the person chose dark
 }
 $("#sideBtn").onclick = () => setSide(!document.body.classList.contains("side-collapsed"));
 try { if (localStorage.getItem("amber.sideCollapsed") === "1") setSide(true); } catch (_) {}
