@@ -24,6 +24,7 @@ EXPECTED_TOOLS = {
     "predict_lead_time",
     "simulate_schedule_impact",
     "audit_post_award",
+    "score_vendors",
     "run_procurement_chain",
 }
 
@@ -176,6 +177,22 @@ class MCPServerTests(unittest.TestCase):
         self.assertEqual(data["result"]["verdict"], "dispute")
         self.assertEqual(data["result"]["payment_action"], "dispute")
         self.assertTrue(data["needs_human"])
+
+    def test_score_vendors_tool_live_via_mcp(self) -> None:
+        res = asyncio.run(
+            mcp_server.mcp.call_tool(
+                "score_vendors",
+                {
+                    "history_path": "data/vendor_history/past_orders.csv",
+                    "recommended_vendor_id": "V-A",
+                },
+            )
+        )
+        data = _extract_payload(res)
+        self.assertEqual(data["agent"], "vendor_scorecard")
+        self.assertTrue(data["needs_human"])
+        self.assertEqual(data["result"]["recommended_vendor_tier"], "high_risk")
+        self.assertIsNotNone(data["result"]["cross_check_warning"])
 
 
 if __name__ == "__main__":

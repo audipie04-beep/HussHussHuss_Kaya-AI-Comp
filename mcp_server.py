@@ -368,6 +368,39 @@ def audit_post_award(
 
 
 @mcp.tool()
+def score_vendors(
+    history_path: str = "data/vendor_history/past_orders.csv",
+    vendor_ids: list[str] | None = None,
+    recommended_vendor_id: str | None = None,
+    bid_leveler_output: dict[str, Any] | None = None,
+    item_id: str = "SWGR-480V-01",
+    project_id: str = "alpha",
+) -> dict[str, Any]:
+    """Expert 9 — Compute Seller Trust Scorecards from past order history CSV.
+
+    Calculates on-time delivery %, average & worst days late, average price creep %,
+    and quality defect rate per vendor, with a transparent 0-100 Trust Score.
+    Cross-checks Bid Leveler's recommended vendor to warn before awarding to a
+    historically late or price-creeping supplier. Zero LLM cost; every row cited.
+    """
+    from agents.vendor_scorecard.agent import Input, run
+
+    return _safe_run(
+        "vendor_scorecard",
+        lambda: run(
+            Input(
+                project_id=project_id,
+                item_id=item_id,
+                history_path=history_path,
+                vendor_ids=vendor_ids or [],
+                recommended_vendor_id=recommended_vendor_id,
+                bid_leveler_output=bid_leveler_output,
+            )
+        ),
+    )
+
+
+@mcp.tool()
 def run_procurement_chain(
     item_id: str,
     spec_path: str,

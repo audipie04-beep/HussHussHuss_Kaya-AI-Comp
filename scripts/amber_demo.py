@@ -16,12 +16,14 @@ import csv
 import io
 import json
 import os
+import re
 import sys
 import time
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pymupdf
 import uvicorn
@@ -30,7 +32,8 @@ from mcp.client.stdio import stdio_client
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -70,6 +73,10 @@ DOCS: list[dict[str, str]] = [
 ]
 DOC_BY_ID = {d["id"]: d for d in DOCS}
 DOC_BY_FILE = {Path(d["path"]).name: d for d in DOCS}
+UPLOADED_DOCS: dict[str, Path] = {}
+UPLOADED_BY_FILE: dict[str, str] = {}
+UPLOAD_DIR = ROOT / "output" / "uploads"
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB safety cap
 
 STATUS_COLORS = {
     "deviates": (0.86, 0.15, 0.15),
@@ -110,6 +117,8 @@ SPEC_LIVE_ARGS = {
 # ---------- documents ----------
 
 def _doc_path(doc_id: str) -> Path:
+    if doc_id in UPLOADED_DOCS:
+        return UPLOADED_DOCS[doc_id]
     doc = DOC_BY_ID.get(doc_id)
     if not doc:
         raise KeyError(doc_id)
@@ -180,8 +189,12 @@ async def api_page(request: Request) -> Response:
     """PNG of one PDF page. Optional quote/status highlight it; crop=1 cuts to the quoted lines."""
     q = request.query_params
     doc_id = q.get("doc", "")
-    if doc_id not in DOC_BY_ID and q.get("file") in DOC_BY_FILE:
-        doc_id = DOC_BY_FILE[q["file"]]["id"]
+    if doc_id not in DOC_BY_ID and doc_id not in UPLOADED_DOCS:
+        fname = q.get("file", "")
+        if fname in UPLOADED_BY_FILE:
+            doc_id = UPLOADED_BY_FILE[fname]
+        elif fname in DOC_BY_FILE:
+            doc_id = DOC_BY_FILE[fname]["id"]
     try:
         png, found = _render(doc_id, int(q.get("page", "1")), q.get("quote", ""), q.get("status", ""), q.get("crop") == "1")
     except (KeyError, IndexError, ValueError):
@@ -491,9 +504,98 @@ async def api_ripple(request: Request) -> JSONResponse:
     return step if isinstance(step, JSONResponse) else JSONResponse({"link": link, "without": step})
 
 
+def _save_upload(raw_name: str, data: bytes, run_dir: Path, prefix: str) -> tuple[Path, str]:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(raw_name or f"{prefix}.pdf").name)
+    if Path(safe).suffix.lower() not in (".pdf", ".txt", ".md"):
+        raise ValueError(f"Unsupported file type for {safe!r}; upload a .pdf or .txt file.")
+    if len(data) == 0:
+        raise ValueError(f"Uploaded file {safe!r} is empty.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError(f"Uploaded file {safe!r} exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
+    dest = run_dir / safe
+    dest.write_bytes(data)
+    doc_id = f"up_{run_dir.name}_{dest.stem}"
+    UPLOADED_DOCS[doc_id] = dest
+    UPLOADED_BY_FILE[safe] = doc_id
+    return dest, doc_id
+
+
+async def api_upload_spec(request: Request) -> JSONResponse:
+    """Fast live Spec Compliance check on user-uploaded PDF/TXT files via MCP."""
+    form = await request.form()
+    datasheet = form.get("datasheet")
+    if datasheet is None or not hasattr(datasheet, "read"):
+        return JSONResponse({"error": "Please attach a vendor datasheet (.pdf or .txt)."}, status_code=400)
+
+    run_tag = uuid4().hex[:8]
+    run_dir = UPLOAD_DIR / run_tag
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        ds_bytes = await datasheet.read()
+        ds_path, _ = _save_upload(getattr(datasheet, "filename", "datasheet.pdf"), ds_bytes, run_dir, "datasheet")
+
+        spec_file = form.get("spec")
+        if spec_file is not None and hasattr(spec_file, "read"):
+            sp_bytes = await spec_file.read()
+            if sp_bytes:
+                sp_path, _ = _save_upload(getattr(spec_file, "filename", "spec.pdf"), sp_bytes, run_dir, "spec")
+                spec_path_str = str(sp_path)
+            else:
+                spec_path_str = "data/spec/spec.pdf"
+        else:
+            spec_path_str = "data/spec/spec.pdf"
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    vendor_id = str(form.get("vendor_id") or "").strip() or ds_path.stem
+    item_id = str(form.get("item_id") or "").strip() or "SWGR-480V-01"
+    fast_mode = str(form.get("fast_mode", "true")).strip().lower() not in ("false", "0", "no")
+
+    proof_dir = ROOT / "output" / "proofs" / f"up_{run_tag}"
+    args = {
+        "item_id": item_id,
+        "vendor_id": vendor_id,
+        "spec_path": spec_path_str,
+        "product_paths": [str(ds_path)],
+        "two_pass": not fast_mode,
+        "enable_self_repair": True,
+        "highlight_dir": str(proof_dir),
+    }
+
+    async def _run_uploaded() -> dict[str, Any]:
+        t0 = time.perf_counter()
+        async with _session() as session:
+            data = _extract_json(await session.call_tool("check_spec_compliance", args))
+        proof_url = f"/proofs/up_{run_tag}/report.html" if (proof_dir / "report.html").exists() else None
+        return {
+            "key": "spec",
+            "tool": "check_spec_compliance",
+            "arguments": args,
+            "output": data,
+            "saved": False,
+            "uploaded": True,
+            "proof_url": proof_url,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000),
+            "used": {},
+        }
+
+    timeout = LIVE_TIMEOUTS.get("spec", LIVE_TIMEOUT_S)
+    try:
+        step = await asyncio.wait_for(_run_uploaded(), timeout=timeout)
+    except TimeoutError:
+        return JSONResponse({"error": f"Upload check timed out after {timeout} s."}, status_code=504)
+    if "error" in step["output"]:
+        return JSONResponse({"error": f"Spec compliance failed: {step['output']['error'][:300]}"}, status_code=502)
+    return JSONResponse({"step": step})
+
+
 async def index(request: Request) -> HTMLResponse:
     return HTMLResponse(PAGE_FILE.read_text(encoding="utf-8"))
 
+
+PROOFS_ROOT = ROOT / "output" / "proofs"
+PROOFS_ROOT.mkdir(parents=True, exist_ok=True)
 
 app = Starlette(
     routes=[
@@ -505,6 +607,8 @@ app = Starlette(
         Route("/api/run-agent", api_run_agent, methods=["POST"]),
         Route("/api/run-demo", api_run_demo, methods=["POST"]),
         Route("/api/ripple", api_ripple, methods=["POST"]),
+        Route("/api/upload-spec", api_upload_spec, methods=["POST"]),
+        Mount("/proofs", app=StaticFiles(directory=str(PROOFS_ROOT)), name="proofs"),
     ]
 )
 
