@@ -1634,14 +1634,15 @@ const STATUS_SET = [
   { id: "info", label: "Needs info", color: "#fbb315", ink: "#1f1300", match: ["missing", "unclear"] },
   { id: "deviates", label: "Deviates", color: "#dc3c3d", ink: "#fff", match: ["deviates"] },
 ];
-const opsTable = { findings: false };
+const opsTable = { findings: false, conf: "lowest" };
+const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 function opsData() {
   return KEYS.filter((k) => STEPS[k]).map((k) => {
     const o = STEPS[k].output || {}, f = o.findings || [];
     const ev = f.flatMap((x) => x.evidence || []);
     return { k, name: AGENTS[k].name, n: AGENTS[k].n, o, findings: f,
       counts: STATUS_SET.map((s) => f.filter((x) => s.match.includes(x.status)).length),
-      conf: o.overall_confidence, human: !!o.needs_human, evOk: ev.filter((e) => e.verified).length, evAll: ev.length };
+      conf: o.overall_confidence, median: median(f.map((x) => x.confidence).filter((c) => c != null)), human: !!o.needs_human, evOk: ev.filter((e) => e.verified).length, evAll: ev.length };
   });
 }
 function tip(e, html) {
@@ -1685,9 +1686,10 @@ function renderOps() {
   const fTable = `<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Agent</th>${STATUS_SET.map((s) => `<th class="r">${s.label}</th>`).join("")}<th class="r">Total</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.name)}</td>${r.counts.map((c) => `<td class="r">${c}</td>`).join("")}<td class="r"><b>${r.counts.reduce((a, b) => a + b, 0)}</b></td></tr>`).join("")}</tbody></table></div>`;
   // Lowest finding confidence by agent, with the 70% handoff line.
   const cBars = rows.map((r) => {
-    const v = r.conf == null ? null : Math.round(r.conf * 100);
+    const raw = opsTable.conf === "median" ? r.median : r.conf;
+    const v = raw == null ? null : Math.round(raw * 100);
     return `<div class="obar"><button class="oname" onclick="scrollToId('step-${r.k}')" title="Go to ${esc(r.name)}"><b>${r.n}</b> ${esc(r.name)}</button>
-      <div class="otrack conf"><span class="cbar${v != null && v < 70 ? " low" : ""}" style="width:${v ?? 0}%" onmousemove="tip(event, '<b>${esc(r.name)}</b><br>Lowest finding confidence: ${v ?? "—"}%${v != null && v < 70 ? "<br>Below 70%: sent to a person" : ""}')" onmouseleave="untip()"></span><span class="thr" style="left:70%"></span></div>
+      <div class="otrack conf"><span class="cbar${v != null && v < 70 ? " low" : ""}" style="width:${v ?? 0}%" onmousemove="tip(event, '<b>${esc(r.name)}</b><br>${opsTable.conf === "median" ? `Median of ${r.findings.length} findings` : "Lowest finding"}: ${v ?? "—"}%${opsTable.conf === "lowest" && v != null && v < 70 ? "<br>Below 70%: sent to a person" : ""}')" onmouseleave="untip()"></span><span class="thr" style="left:70%"></span></div>
       <div class="oval">${v == null ? "—" : v + "%"}</div></div>`;
   }).join("");
   // Review queue: every finding that is not a plain "complies", or that an agent sent to a person.
@@ -1744,7 +1746,8 @@ function renderOps() {
         ${opsTable.findings ? fTable : legend + `<div class="obars">${fBars}</div>`}
       </div>
       <div class="panel ochart">
-        <div class="och"><div><b>Lowest confidence by agent</b></div></div>
+        <div class="och"><div><b>${opsTable.conf === "median" ? "Median" : "Lowest"} confidence by agent</b></div>
+          <div class="seg" role="group" aria-label="Confidence measure"><button aria-pressed="${opsTable.conf === "lowest"}" onclick="opsTable.conf='lowest';renderOps()" title="The least certain finding; below 70% the result goes to a person">Lowest</button><button aria-pressed="${opsTable.conf === "median"}" onclick="opsTable.conf='median';renderOps()" title="The typical finding">Median</button></div></div>
         <div class="obars">${cBars}</div>
         <div class="oaxis"><span>0%</span><span style="left:70%">70%</span><span style="left:100%">100%</span></div>
       </div>
