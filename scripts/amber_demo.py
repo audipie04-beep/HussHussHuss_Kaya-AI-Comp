@@ -70,6 +70,10 @@ DOCS: list[dict[str, str]] = [
     {"id": "market", "group": "Market data", "label": "Lead-time sources", "path": "data/lead_times/market.csv"},
     {"id": "cat_siemens", "group": "Alternatives catalog", "label": "Siemens WL datasheet", "path": "data/datasheets/real/siemens_wl.pdf"},
     {"id": "cat_abb", "group": "Alternatives catalog", "label": "ABB ReliaGear datasheet", "path": "data/datasheets/real/abb_reliagear_lv_sg.pdf"},
+    {"id": "pa_po", "group": "Post-award & history", "label": "Purchase order (PO)", "path": "data/post_award/clean/po.txt"},
+    {"id": "pa_oa", "group": "Post-award & history", "label": "Order acknowledgment", "path": "data/post_award/sneaky/oa.txt"},
+    {"id": "pa_inv", "group": "Post-award & history", "label": "Supplier invoice", "path": "data/post_award/sneaky/invoice.txt"},
+    {"id": "vendor_hist", "group": "Post-award & history", "label": "Past vendor orders", "path": "data/vendor_history/past_orders.csv"},
 ]
 DOC_BY_ID = {d["id"]: d for d in DOCS}
 DOC_BY_FILE = {Path(d["path"]).name: d for d in DOCS}
@@ -212,10 +216,12 @@ TOOLS = {
     "schedule": "simulate_schedule_impact",
     "drafts": "draft_clarifications",
     "discovery": "discover_alternatives",
+    "post_award": "audit_post_award",
+    "scorecard": "score_vendors",
 }
 NAMES = {"spec": "Spec compliance", "leveler": "Bid leveler", "lead_time": "Lead-time predictor",
          "delivery": "Delivery risk", "schedule": "Schedule impact", "drafts": "Clarification drafter",
-         "discovery": "Product discovery"}
+         "discovery": "Product discovery", "post_award": "Post-award auditor", "scorecard": "Seller scorecard"}
 # Which agents' outputs each agent can use. All of them are optional: as Kaya's brief asks, every agent
 # also works on its own from its own documents. When these outputs exist, the agent uses them.
 USES: dict[str, list[str]] = {
@@ -226,6 +232,8 @@ USES: dict[str, list[str]] = {
     "schedule": ["delivery"],
     "drafts": ["spec", "leveler", "delivery"],
     "discovery": ["spec", "delivery"],
+    "post_award": [],
+    "scorecard": ["leveler"],
 }
 ORDER = list(TOOLS)
 LLM_AGENTS = ("spec", "leveler", "discovery")  # these call Gemini; the page can load saved real runs of them
@@ -259,6 +267,18 @@ BASE_ARGS: dict[str, dict[str, Any]] = {
         "spec_path": "data/spec/spec.pdf",
         "catalog_dir": "data/datasheets/real",
         "order_date": "2026-12-10",
+    },
+    "post_award": {
+        "item_id": "SWGR-480V-01",
+        "vendor_id": "V-A",
+        "po_path": "data/post_award/clean/po.txt",
+        "acknowledgment_path": "data/post_award/sneaky/oa.txt",
+        "receipt_path": "data/post_award/sneaky/receipt.txt",
+        "invoice_path": "data/post_award/sneaky/invoice.txt",
+    },
+    "scorecard": {
+        "item_id": "SWGR-480V-01",
+        "history_path": "data/vendor_history/past_orders.csv",
     },
 }
 BID_CASE = ROOT / "data" / "bids" / "case_05" / "input.json"
@@ -344,6 +364,10 @@ def _wire(key: str, inputs: dict[str, Any], cut: str | None = None) -> tuple[dic
         shown = json.loads(json.dumps(args))
     elif key == "spec":
         args, shown = dict(SPEC_LIVE_ARGS), dict(SPEC_LIVE_ARGS)
+    elif key == "scorecard":
+        if "leveler" in use:
+            args["bid_leveler_output"] = use["leveler"]
+            shown["bid_leveler_output"] = _ref("leveler", use["leveler"])
     return args, shown
 
 
@@ -446,6 +470,27 @@ async def api_run_agent(request: Request) -> JSONResponse:
             return JSONResponse({"step": _saved_step(key, inputs)})
         except FileNotFoundError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
+    # Allow toggling Clean vs. Sneaky sample docs on Agent 8 (post_award).
+    if key == "post_award" and body.get("case") in ("clean", "sneaky"):
+        case_dir = body["case"]
+        custom_args = {
+            "item_id": "SWGR-480V-01",
+            "vendor_id": "V-B" if case_dir == "clean" else "V-A",
+            "po_path": "data/post_award/clean/po.txt",
+            "acknowledgment_path": f"data/post_award/{case_dir}/oa.txt",
+            "receipt_path": f"data/post_award/{case_dir}/receipt.txt",
+            "invoice_path": f"data/post_award/{case_dir}/invoice.txt",
+        }
+        t0 = time.perf_counter()
+        async with _session() as session:
+            data = _extract_json(await session.call_tool(TOOLS[key], custom_args))
+        return JSONResponse({
+            "step": {
+                "key": key, "tool": TOOLS[key], "arguments": custom_args, "output": data,
+                "saved": False, "case": case_dir,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000), "used": {},
+            }
+        })
     step = await _live(key, inputs)
     return step if isinstance(step, JSONResponse) else JSONResponse({"step": step})
 

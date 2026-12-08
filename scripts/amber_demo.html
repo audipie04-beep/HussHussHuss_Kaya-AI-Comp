@@ -93,7 +93,7 @@
   .kpi .l .pill { font-size: .6rem; padding: 2px 8px; letter-spacing: .03em; }
 
   /* ---------- pipeline strip ---------- */
-  .pipe { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 6px; margin-bottom: 14px; gap: 4px; }
+  .pipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); padding: 6px; margin-bottom: 14px; gap: 4px; }
   .pcell { display: flex; align-items: center; border-radius: 10px; min-width: 0; }
   .pcell:hover { background: var(--hover); }
   .pstep { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; background: none; text-align: left; color: var(--ink2); font-size: .76rem; border-radius: 10px; }
@@ -292,7 +292,7 @@
     <div class="page-h">
       <div>
         <h1>Procurement review</h1>
-        <p>Seven agents check one switchgear package end to end. Each one runs on its own from the input documents, and uses the results of the agents before it when they exist. Every answer comes through the MCP server and cites its source.</p>
+        <p>Nine agents check one switchgear package from pre-award through post-award. Each one runs on its own from the input documents, and uses the results of the agents before it when they exist. Every answer comes through the MCP server and cites its source.</p>
       </div>
       <div class="grow"></div>
       <button class="btn" onclick="scrollToId('links')">How agents connect ↓</button>
@@ -361,7 +361,9 @@ const AGENTS = {
   delivery:  { n: 4, name: "Delivery risk",        short: "Delivery",             deps: ["leveler"],                     files: ["orders", "schedule"], what: "Compares expected arrival with the date each item is needed" },
   schedule:  { n: 5, name: "Schedule impact",      short: "Schedule",             deps: ["delivery"],                    files: ["activities"], what: "Runs the project schedule 500 times with the expected deliveries" },
   drafts:    { n: 6, name: "Clarification drafter", short: "Emails",              deps: ["spec", "leveler", "delivery"], files: [], what: "Turns open questions into vendor emails for the buyer to approve" },
-  discovery: { n: 7, name: "Product discovery",    short: "Discovery", llm: true, deps: ["spec", "delivery"],         files: ["spec", "cat_siemens", "cat_abb"], what: "Finds real alternative products when a vendor fails spec or is late" },
+  discovery:  { n: 7, name: "Product discovery",    short: "Discovery",  llm: true, deps: ["spec", "delivery"],         files: ["spec", "cat_siemens", "cat_abb"], what: "Finds real alternative products when a vendor fails spec or is late" },
+  post_award: { n: 8, name: "Post-award auditor",   short: "Post-award",            deps: [],                           files: ["pa_po", "pa_oa", "pa_inv"], what: "Audits order acknowledgments and invoices against the signed PO" },
+  scorecard:  { n: 9, name: "Seller trust scorecard", short: "Trust",               deps: ["leveler"],                  files: ["vendor_hist"], what: "Scores every seller 0–100 from past orders and cross-checks the bid pick" },
 };
 const KEYS = Object.keys(AGENTS);
 // What flows along each link (shown in "Uses" chips and in the connections panel).
@@ -375,6 +377,7 @@ const PASSES = {
   "leveler>drafts": "Unpriced scope and commercial gaps",
   "spec>discovery": "Which vendor failed the spec",
   "delivery>discovery": "Whether every bid is late, and the need-by date",
+  "leveler>scorecard": "Recommended vendor to cross-check against past order history",
 };
 
 let DOCS = [];
@@ -527,6 +530,21 @@ async function runOne(key, mode = "saved", { scroll = false } = {}) {
     if (scroll) scrollToId("step-" + key);
   } catch (e) {
     RUNNING.delete(key); render();
+    toast(esc(e.message), "err", 9000);
+  }
+}
+
+async function runPostAwardCase(caseName) {
+  if (RUNNING.has("post_award")) return;
+  RUNNING.add("post_award"); render();
+  try {
+    const data = await post("/api/run-agent", { key: "post_award", mode: "saved", case: caseName, inputs: {} });
+    RUNNING.delete("post_award");
+    setStep(data.step);
+    render(["post_award"]);
+    toast(`Post-award auditor finished (${caseName === "clean" ? "clean order" : "sneaky seller"} case).`);
+  } catch (e) {
+    RUNNING.delete("post_award"); render();
     toast(esc(e.message), "err", 9000);
   }
 }
@@ -885,7 +903,76 @@ function renderDiscovery(step) {
     <div class="files"><span class="lbl">Sources</span>${["spec", "cat_siemens", "cat_abb"].map(fileChip).join("")}</div>`;
 }
 
-const RENDER = { spec: renderSpec, leveler: renderLeveler, lead_time: renderLeadTime, delivery: renderDelivery, schedule: renderSchedule, drafts: renderDrafts, discovery: renderDiscovery };
+// ---------- 8. post-award auditor ----------
+function renderPostAward(step) {
+  const r = step.output.result || {};
+  const poPath = String(step.arguments?.po_path || "");
+  const activeCase = poPath.includes("/clean/") ? "clean" : "sneaky";
+  const vKind = { approved: "complies", dispute: "deviates", hold_for_review: "unclear" }[r.verdict] || "saved";
+  const pKind = { approve_payment: "complies", dispute: "deviates", hold_payment: "unclear", not_applicable: "saved" }[r.payment_action] || "saved";
+  const sevKind = (s) => ({ critical: "deviates", high: "deviates", medium: "unclear", info: "saved" }[s] || "saved");
+  const disc = r.discrepancies || [];
+  const rows = disc.map((d) => {
+    const imp = [];
+    if (d.dollar_impact_usd) imp.push(money(d.dollar_impact_usd));
+    if (d.days_impact) imp.push(`${d.days_impact > 0 ? "+" : ""}${d.days_impact}d`);
+    return `<tr>
+      <td><span class="tool">${esc(d.category)}</span></td>
+      <td><b>${esc(pretty(d.field))}</b></td>
+      <td>${pill(sevKind(d.severity), d.severity)}</td>
+      <td class="small">${esc(d.expected || "—")}</td>
+      <td class="small">${esc(d.found || "—")}</td>
+      <td class="r small"><b>${imp.join(" · ") || "—"}</b></td>
+    </tr>`;
+  }).join("");
+  return `
+    <div class="say">Runs <mark>100% deterministic checks ($0, &lt;0.01s)</mark> after award: compares the signed PO against the Order Acknowledgment (catches silent model swaps, price creep, FOB/warranty downgrades, ship-date slips) and runs a 3-way invoice match. Switch between <b>Sneaky seller</b> and <b>Clean order</b> below.</div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+      <span class="small muted" style="font-weight:600">Test case:</span>
+      <button class="btn sm ${activeCase === "sneaky" ? "primary" : ""}" onclick="runPostAwardCase('sneaky')">Sneaky seller (traps)</button>
+      <button class="btn sm ${activeCase === "clean" ? "primary" : ""}" onclick="runPostAwardCase('clean')">Clean order (all match)</button>
+    </div>
+    <div class="summary">
+      ${pill(vKind, pretty(r.verdict || "unknown"))}
+      ${pill(pKind, pretty(r.payment_action || "not_applicable"))}
+      <div class="counts">
+        <span class="count"><b>${disc.length}</b> discrepancies</span>
+        <span class="count"><b>${money(r.dollar_variance_usd || 0)}</b> variance</span>
+        <span class="count"><b>${r.ship_slip_days != null ? r.ship_slip_days + "d" : "0d"}</b> ship slip</span>
+      </div>
+    </div>
+    ${disc.length
+      ? `<div class="tablewrap"><table><thead><tr><th>Check</th><th>Field</th><th>Severity</th><th>PO expected</th><th>Found</th><th class="r">Impact</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<div class="summary" style="padding:12px 14px;border-radius:10px;background:var(--green-bg);color:var(--green);margin-bottom:12px"><b>All clear:</b> Order Acknowledgment, Receiving Report, and Invoice match the signed PO with zero discrepancies.</div>`}
+    <div class="files"><span class="lbl">Sources</span>${["pa_po", "pa_oa", "pa_inv"].map(fileChip).join("")}</div>`;
+}
+
+// ---------- 9. seller trust scorecard ----------
+function renderScorecard(step) {
+  const r = step.output.result || {};
+  const vendors = r.vendors || [];
+  const tierKind = (t) => ({ trusted: "complies", caution: "unclear", high_risk: "deviates", insufficient_history: "saved" }[t] || "saved");
+  const rows = vendors.map((v) => {
+    const isPick = r.recommended_vendor_id && v.vendor_id === r.recommended_vendor_id;
+    return `<tr class="${isPick ? "win" : ""}">
+      <td><b>${esc(v.vendor_id)}</b> ${isPick ? pill("rec", "Bid pick") : ""}</td>
+      <td class="r"><b>${v.trust_score != null ? v.trust_score.toFixed(1) + " / 100" : "—"}</b></td>
+      <td>${pill(tierKind(v.tier), pretty(v.tier))}</td>
+      <td class="r">${v.on_time_rate_pct != null ? v.on_time_rate_pct.toFixed(0) + "%" : "—"}</td>
+      <td class="r">${v.avg_days_late != null ? v.avg_days_late.toFixed(1) + "d" : "—"}</td>
+      <td class="r">${v.avg_price_creep_pct != null ? (v.avg_price_creep_pct > 0 ? "+" : "") + v.avg_price_creep_pct.toFixed(1) + "%" : "—"}</td>
+      <td class="r">${v.completed_orders}</td>
+    </tr>`;
+  }).join("");
+  return `
+    <div class="say">Computes a transparent <mark>0–100 Trust Score ($0, deterministic)</mark> from past POs (on-time delivery, average days late, post-award price creep, and spec defects) and cross-checks Agent 2's recommended vendor.</div>
+    ${r.cross_check_warning ? `<div class="outdated" style="margin-bottom:14px"><b>Cross-check warning:</b> ${esc(r.cross_check_warning)}</div>` : ""}
+    <div class="summary"><span class="muted">${esc(r.summary || "")}</span></div>
+    <div class="tablewrap"><table><thead><tr><th>Vendor</th><th class="r">Trust score</th><th>Tier</th><th class="r">On-time %</th><th class="r">Avg late</th><th class="r">Price creep</th><th class="r">Orders</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="files"><span class="lbl">Sources</span>${fileChip("vendor_hist")}</div>`;
+}
+
+const RENDER = { spec: renderSpec, leveler: renderLeveler, lead_time: renderLeadTime, delivery: renderDelivery, schedule: renderSchedule, drafts: renderDrafts, discovery: renderDiscovery, post_award: renderPostAward, scorecard: renderScorecard };
 
 // ============ connections panel ============
 const LINKS = [
